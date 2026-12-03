@@ -1,0 +1,635 @@
+/* ==========================================================================
+   report-wzorzec.css - WARIANT: raport w języku wizualnym strony referencyjnej
+   „Wzorcowe raporty DFIR" (chłodny papier, IBM Plex Serif w nagłówkach,
+   jeden granatowy akcent, ochra na oznaczenia TLP).
+
+   Alternatywa dla assets/report.css. Ten sam markup, inna typografia i układ.
+   Wersja 1.0 · 2026-12-01
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. TOKENY
+   -------------------------------------------------------------------------- */
+:root {
+  --bg:        #F5F7F9;
+  --surface:   #FFFFFF;
+  --surface-2: #EEF1F5;
+  --line:      #D6DCE4;
+  --line-2:    #B9C2CE;
+
+  --fg:        #14181E;
+  --muted:     #58616F;
+  --faint:     #656F7D;
+
+  --accent:      #0F5C8C;   /* jedyny akcent strukturalny */
+  --accent-soft: #E3EEF6;
+
+  --flag: #8A5A00;          /* oznaczenia TLP i klasyfikacja */
+  --sev:  #A33A1F;          /* werdykt: złośliwe / krytyczne */
+  --warn: #8A5A00;          /* werdykt: podejrzane */
+  --ok:   #1F6B4A;          /* werdykt: czyste / potwierdzone */
+
+  --font-ui:      'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'IBM Plex Serif', Georgia, 'Times New Roman', serif;
+  --font-mono:    'IBM Plex Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+
+  --measure: 68ch;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:        #0D1116;
+    --surface:   #151A21;
+    --surface-2: #1B222B;
+    --line:      #262E39;
+    --line-2:    #39434F;
+
+    --fg:    #E5E9EF;
+    --muted: #9BA5B3;
+    --faint: #8792A1;
+
+    --accent:      #5FB3E6;
+    --accent-soft: #15293A;
+
+    --flag: #D6A243;
+    --sev:  #E08A6E;
+    --warn: #D6A243;
+    --ok:   #6FC49B;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg:        #0D1116;
+  --surface:   #151A21;
+  --surface-2: #1B222B;
+  --line:      #262E39;
+  --line-2:    #39434F;
+
+  --fg:    #E5E9EF;
+  --muted: #9BA5B3;
+  --faint: #8792A1;
+
+  --accent:      #5FB3E6;
+  --accent-soft: #15293A;
+
+  --flag: #D6A243;
+  --sev:  #E08A6E;
+  --warn: #D6A243;
+  --ok:   #6FC49B;
+  color-scheme: dark;
+}
+
+/* aliasy, żeby ten sam markup działał bez zmian */
+:root {
+  --ink: var(--fg); --ink-dim: var(--muted); --ink-faint: var(--faint);
+  --bg2: var(--surface); --bg3: var(--surface-2);
+  --border: var(--line); --border2: var(--line-2);
+  --red: var(--sev); --green: var(--ok); --amber: var(--warn); --steel: var(--accent);
+  --identity: var(--accent); --violet: var(--muted);
+  --red-border: var(--sev); --green-border: var(--ok);
+  --amber-border: var(--warn); --steel-border: var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   2. BAZA
+   -------------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, pre, table, .mono { font-family: var(--font-mono); }
+
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { color: var(--fg); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+
+.wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  padding-block: 0 5rem;
+}
+
+/* --------------------------------------------------------------------------
+   3. OZNACZENIE TLP - chip, nie pas przez całą szerokość
+   -------------------------------------------------------------------------- */
+.tlp-bar {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--flag);
+  background: transparent;
+  border: 1px solid currentColor;
+  padding: 0.18rem 0.55rem;
+  margin: 3.25rem 0 0 max(24px, env(safe-area-inset-left, 0px));
+  text-align: left;
+}
+/* poziomy TLP - chip zmienia kolor obrysu i tekstu, nie wypełnienie */
+.tlp-bar.clear { color: var(--flag); }
+.tlp-bar.green { color: var(--ok); }
+.tlp-bar.amber { color: var(--warn); }
+.tlp-bar.red   { color: var(--sev); }
+
+.theme-toggle {
+  position: fixed;
+  top: 20px; right: 20px;
+  display: flex;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  padding: 3px;
+  border-radius: 2px;
+  z-index: 50;
+}
+.theme-toggle button {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: none;
+  background: transparent;
+  color: var(--faint);
+  padding: 5px 11px;
+  cursor: pointer;
+}
+.theme-toggle button:hover { color: var(--muted); }
+.theme-toggle button.active { background: var(--fg); color: var(--bg); }
+
+/* --------------------------------------------------------------------------
+   4. NAGŁÓWEK DOKUMENTU
+   -------------------------------------------------------------------------- */
+.doc-id {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--flag);
+  margin: 1.5rem 0 1.25rem;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(2rem, 6vw, 3.1rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+  margin: 0 0 1rem;
+  text-wrap: balance;
+}
+h1 em, h1 span { color: var(--accent); font-style: normal; }
+
+.dek, .lede {
+  font-size: clamp(1rem, 2.4vw, 1.15rem);
+  color: var(--muted);
+  max-width: 62ch;
+  margin: 0 0 1.75rem;
+  line-height: 1.6;
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 1.1rem;
+  margin-bottom: 2rem;
+}
+.byline b { color: var(--fg); font-weight: 500; }
+
+/* --------------------------------------------------------------------------
+   5. SEKCJE - numer mono w akcencie, tytuł szeryfowy, gruba kreska
+   -------------------------------------------------------------------------- */
+section { margin-bottom: 3.25rem; }
+
+h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.85rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.3rem, 3.2vw, 1.7rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  text-transform: none;
+  border-bottom: 2px solid var(--fg);
+  padding-bottom: 0.5rem;
+  margin: 0 0 1.5rem;
+  text-wrap: balance;
+}
+h2 .n {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--accent);
+  letter-spacing: 0;
+}
+
+h3 {
+  font-family: var(--font-ui);
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--fg);
+  margin: 1.75rem 0 0.5rem;
+}
+
+p { margin: 0 0 0.85rem; font-size: 0.95rem; color: var(--muted); max-width: var(--measure); line-height: 1.72; }
+p strong, strong, .strong { color: var(--fg); font-weight: 600; }
+em { color: var(--fg); font-style: italic; }
+
+ul, ol { max-width: var(--measure); font-size: 0.95rem; color: var(--muted); padding-left: 1.3em; }
+li { margin-bottom: 0.35rem; }
+
+code {
+  font-size: 0.87em;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 0.05rem 0.35rem;
+  border-radius: 2px;
+  color: var(--fg);
+  word-break: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   6. STRESZCZENIE I BLOKI WYRÓŻNIONE - wzór „why" ze strony referencyjnej
+   -------------------------------------------------------------------------- */
+.exec-summary {
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 1rem 1.25rem;
+  margin: 0 0 2rem;
+}
+.exec-summary .label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+  display: block;
+}
+.exec-summary p { color: var(--fg); font-size: 0.95rem; max-width: 70ch; }
+.exec-summary p:last-child { margin-bottom: 0; }
+.exec-summary code { background: transparent; border: none; padding: 0; }
+
+.notice {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--line-2);
+  border-radius: 0;
+  padding: 0.9rem 1.15rem;
+  margin: 1.25rem 0;
+}
+.notice.red    { border-left-color: var(--sev); }
+.notice.amber  { border-left-color: var(--warn); }
+.notice.green  { border-left-color: var(--ok); }
+.notice.steel  { border-left-color: var(--accent); }
+.notice p { font-size: 0.9rem; margin-bottom: 0.5rem; }
+.notice p:last-child { margin-bottom: 0; }
+.notice .label {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  padding: 0.1rem 0.45rem;
+  margin-bottom: 0.6rem;
+}
+.notice.red .label   { color: var(--sev);  border-color: var(--sev); }
+.notice.amber .label { color: var(--warn); border-color: var(--warn); }
+.notice.green .label { color: var(--ok);   border-color: var(--ok); }
+
+/* --------------------------------------------------------------------------
+   7. KROKI - układ jak „anatomia raportu" na stronie referencyjnej
+   -------------------------------------------------------------------------- */
+.step {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr);
+  gap: 0 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 0.6rem;
+}
+.step .num, .step .step-n {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--accent);
+  padding-top: 0.2rem;
+}
+.step h3 { margin: 0 0 0.3rem; font-size: 0.99rem; }
+.step p { font-size: 0.92rem; margin-bottom: 0.4rem; }
+.step .tag, .step .step-src, .step .tag2 {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  padding: 0.05rem 0.4rem;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+/* --------------------------------------------------------------------------
+   8. OŚ CZASU
+   -------------------------------------------------------------------------- */
+.timeline {
+  border-left: 1px solid var(--line-2);
+  margin: 1.25rem 0 1.25rem 0.4rem;
+  padding-left: 1.4rem;
+}
+.tl-item { position: relative; margin-bottom: 1rem; }
+.tl-item::before {
+  content: "";
+  position: absolute;
+  left: -1.78rem;
+  top: 0.45rem;
+  width: 7px; height: 7px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+}
+.tl-item.red::before   { border-color: var(--sev);   background: var(--sev); }
+.tl-item.green::before { border-color: var(--ok);    background: var(--ok); }
+.tl-item.amber::before { border-color: var(--warn);  background: var(--warn); }
+.tl-item.steel::before { border-color: var(--accent); background: var(--accent); }
+.tl-t { font-family: var(--font-mono); font-size: 0.74rem; color: var(--faint); margin-right: 0.5rem; }
+.tl-item p { font-size: 0.92rem; margin: 0.1rem 0 0; }
+
+/* --------------------------------------------------------------------------
+   9. KOD, DOWODY, ZAPYTANIA
+   -------------------------------------------------------------------------- */
+pre, pre.code, .kql-block, .evidence {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.9rem 1.1rem;
+  margin: 0.75rem 0;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--fg);
+  overflow-x: auto;
+  white-space: pre;
+}
+.evidence { white-space: pre-wrap; border-left: 2px solid var(--accent); }
+.evidence .val { color: var(--accent); }
+
+.kql-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.25rem 0 0.35rem;
+}
+.kql-meta { font-family: var(--font-mono); font-size: 0.72rem; color: var(--faint); }
+
+/* składnia: tylko waga i jeden akcent */
+.kw  { color: var(--fg); font-weight: 600; }
+.fn  { color: var(--muted); }
+.str { color: var(--accent); }
+.num { color: var(--muted); }
+.op  { color: var(--muted); }
+.c, .cm { color: var(--faint); font-style: italic; }
+.hl { color: var(--fg); font-weight: 600; }
+
+.copy-btn {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  background: var(--surface);
+  color: var(--faint);
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+  position: absolute;
+  top: 8px; right: 8px;
+}
+.copy-btn:hover { color: var(--fg); }
+.code-wrap { position: relative; }
+
+/* --------------------------------------------------------------------------
+   10. TABELE
+   -------------------------------------------------------------------------- */
+.scroll { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin: 0.85rem 0;
+}
+th {
+  text-align: left;
+  font-size: 0.66rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--surface-2);
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+td {
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: top;
+  word-break: break-word;
+}
+tbody tr:last-child td { border-bottom: none; }
+td.strong { color: var(--fg); }
+td.mono { color: var(--fg); }
+
+/* --------------------------------------------------------------------------
+   11. WIERSZE KLUCZ-WARTOŚĆ I WSKAŹNIKI
+   -------------------------------------------------------------------------- */
+.kvrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+}
+.kvrow:last-child { border-bottom: none; }
+.kvrow .k { color: var(--faint); }
+.kvrow .v { color: var(--fg); text-align: right; word-break: break-word; }
+
+.ioc-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.ioc-row:last-child { border-bottom: none; }
+.ioc-row .type { color: var(--faint); font-family: var(--font-mono); font-size: 0.78rem; }
+.ioc-row .val  { font-family: var(--font-mono); font-size: 0.78rem; color: var(--fg); word-break: break-all; }
+.ioc-row .note { color: var(--faint); font-size: 0.76rem; margin-top: 0.15rem; }
+@media (max-width: 680px) { .ioc-row { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } }
+
+/* --------------------------------------------------------------------------
+   12. ODZNAKI I OCENY
+   -------------------------------------------------------------------------- */
+.tag, .tag-pill, .bdg, .badge, .pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  background: transparent;
+  padding: 0.08rem 0.45rem;
+  border-radius: 0;
+}
+.tag-pill.high, .pill.ok,   .bdg.g { color: var(--ok);   border-color: var(--ok); }
+.tag-pill.med,  .pill.warn, .bdg.y { color: var(--warn); border-color: var(--warn); }
+.tag-pill.low,  .pill.bad,  .bdg.r { color: var(--sev);  border-color: var(--sev); }
+.tag-pill.steel, .bdg.c            { color: var(--accent); border-color: var(--accent); }
+
+/* werdykt w tekście */
+.ok, .green  { color: var(--ok); }
+.bad, .red   { color: var(--sev); }
+.warn, .amber { color: var(--warn); }
+.steel       { color: var(--accent); }
+.dim, .faint { color: var(--faint); }
+
+/* --------------------------------------------------------------------------
+   13. ZRZUTY EKRANU
+   -------------------------------------------------------------------------- */
+.shot, .screenshot, figure { margin: 1.25rem 0 1.75rem; }
+img.shot, img.screenshot, .shot img, .screenshot img, figure img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.shot-cap, .screenshot-cap, figcaption {
+  font-size: 0.78rem;
+  color: var(--faint);
+  margin: 0.5rem 0 0;
+  line-height: 1.5;
+}
+.lightbox {
+  position: fixed; inset: 0;
+  background: rgba(10, 14, 18, .92);
+  display: none; align-items: center; justify-content: center;
+  z-index: 100; padding: 1.5rem;
+}
+.lightbox.open, .lightbox.active { display: flex; }
+.lightbox img { max-width: 96%; max-height: 92%; }
+.lightbox-close {
+  position: absolute; top: 1rem; right: 1.5rem;
+  font-size: 1.75rem; color: #fff; background: none; border: none; cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   14. STOPKA DOKUMENTU
+   -------------------------------------------------------------------------- */
+.doc-footer, .footer {
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+  margin-top: 4rem;
+  color: var(--faint);
+  font-size: 0.82rem;
+}
+.doc-footer .label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.65rem;
+}
+.doc-footer table { font-size: 0.76rem; margin: 0.85rem 0 1.1rem; }
+.doc-footer p { font-size: 0.82rem; color: var(--faint); max-width: 74ch; }
+
+.fblock {
+  border-left: 2px solid var(--line-2);
+  padding: 0.15rem 0 0.15rem 0.9rem;
+  margin: 1.1rem 0;
+}
+.fblock .label { color: var(--accent); margin-bottom: 0.35rem; }
+.fblock p { font-size: 0.85rem; color: var(--muted); line-height: 1.7; max-width: 76ch; }
+
+.todo {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--warn);
+  border: 1px dashed var(--warn);
+  padding: 0.05rem 0.45rem;
+}
+
+/* --------------------------------------------------------------------------
+   15. RWD I DRUK
+   -------------------------------------------------------------------------- */
+@media (max-width: 680px) {
+  .wrap { padding-block: 0 3rem; }
+  .tlp-bar { margin-top: 2.25rem; }
+  .theme-toggle { top: 12px; right: 12px; }
+  .theme-toggle button { padding: 4px 8px; font-size: 0.65rem; }
+  .step { grid-template-columns: 1.8rem minmax(0, 1fr); }
+  .byline { gap: 0.4rem 1.2rem; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@media print {
+  :root {
+    --bg: #fff; --surface: #fff; --surface-2: #f4f4f4;
+    --line: #c8c8c8; --line-2: #9a9a9a;
+    --fg: #000; --muted: #1c1c1c; --faint: #4a4a4a;
+    --accent: #0a3c5c; --sev: #8a1020; --ok: #1d5c38; --warn: #6f4a0c; --flag: #6f4a0c;
+    --accent-soft: #f0f4f8;
+    color-scheme: light;
+  }
+  .theme-toggle, .copy-btn, .lightbox { display: none !important; }
+  body { background: #fff; font-size: 10.5pt; line-height: 1.5; }
+  .wrap { max-width: none; padding: 0; }
+  p, ul, ol, .notice, .exec-summary p, .fblock p { max-width: none; }
+  h1 { font-size: 20pt; }
+  h2 { font-size: 13pt; break-after: avoid; page-break-after: avoid; }
+  h3 { font-size: 11pt; break-after: avoid; page-break-after: avoid; }
+  section { margin-bottom: 20pt; }
+  .step, .notice, .exec-summary, .tl-item, .fblock, tr, figure { break-inside: avoid; page-break-inside: avoid; }
+  pre, pre.code, .kql-block, .evidence { white-space: pre-wrap; word-break: break-word; }
+  a { color: #000; text-decoration: underline; }
+  a[href^="http"]::after { content: " <" attr(href) ">"; font-family: var(--font-mono); font-size: 8pt; color: #4a4a4a; word-break: break-all; }
+  img { max-width: 100% !important; break-inside: avoid; }
+  @page { margin: 18mm 16mm 20mm; }
+}

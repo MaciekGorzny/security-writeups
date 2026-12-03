@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUNT-004 - JADEPUFFER · Agentic Ransomware · Threat-Informed Detection Engineering</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* reguly wlasne tej strony - reszta pochodzi z assets/report.css */
+.stage-body .hl-g { color:var(--green);font-weight:700; }
+</style>
+<script>/* motyw przed pierwszym malowaniem - bez mignięcia */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+<div class="tlp-bar clear">TLP:CLEAR &middot; DFIR LAB &middot; PORTFOLIO MATERIAL</div>
+<div class="wrap">
+
+<nav class="nav">
+  <a href="index.html">← Portfolio</a>
+  <span>/</span>
+  <a href="kql-library.html">KQL Library</a>
+  <span>/</span>
+  <span style="color:var(--cyan)">HUNT-004</span>
+</nav>
+
+<div class="eyebrow">Detection Engineering · Threat-Informed Defense · Agentic Threat Actor</div>
+<h1>JADEPUFFER -<br><span>Threat-Informed Detection Engineering</span><br>Agentic Ransomware · Lipiec 2026</h1>
+
+<div class="meta">
+  <div class="mc"><div class="ml">ID</div><div class="mv a">HUNT-004</div></div>
+  <div class="mc"><div class="ml">Date</div><div class="mv">07 Lip 2026</div></div>
+  <div class="mc"><div class="ml">Type</div><div class="mv c">Detection Engineering</div></div>
+  <div class="mc"><div class="ml">TI source</div><div class="mv">Sysdig Threat Research Team</div></div>
+  <div class="mc"><div class="ml">Klasa</div><div class="mv r">Agentic Threat Actor (ATA)</div></div>
+  <div class="mc"><div class="ml">Initial Access</div><div class="mv o">CVE-2025-3248 (Langflow RCE)</div></div>
+  <div class="mc"><div class="ml">KQL rules</div><div class="mv g">1</div></div>
+  <div class="mc"><div class="ml">Status</div><div class="mv g">Wdrożone (częściowo) ✓</div></div>
+</div>
+
+<div class="exec-summary">
+  <div class="label">Executive summary</div>
+  <p>Sysdig Threat Research Team opisało 1 lipca 2026 kampanię <strong>JADEPUFFER</strong> - pierwszy udokumentowany przypadek ransomware prowadzonego w całości przez autonomicznego agenta LLM, z initial access przez <strong>CVE-2025-3248</strong> (RCE w Langflow).</p>
+  <p>Powstała <strong>jedna reguła KQL</strong>, oparta na jedynym stałym wzorcu, jaki udało się z tej kampanii wyciągnąć.</p>
+  <p>Pokrycie jest celowo niepełne. JADEPUFFER nie ma stałej mechaniki: agent przy każdej kampanii na nowo wybiera technikę, język i sposób obfuskacji, więc mapa pokrycia pozostaje w większości czerwona i żółta - i to jest treść tego raportu, nie jego porażka.</p>
+</div>
+
+<div class="notice red">
+  <div class="notice-icon">⚠️</div>
+  <div class="notice-body"><strong>Kluczowa obserwacja: to nie jest writeup o pełnym pokryciu</strong><br>
+  W przeciwieństwie do HUNT-001/002/003, gdzie mechanika zagrożenia jest stała między ofiarami, a JADEPUFFER nie ma stałej mechaniki. Ma agenta, który decyduje na nowo przy każdej kampanii, jaką technikę, jaki język i jaki sposób obfuskacji zastosować. Coverage map w tym wpisie jest celowo w większości czerwona i żółta, nie zielona - i to jest treść tego writeup'u, nie jego porażka.</div>
+</div>
+
+<!-- KONTEKST ZAGROŻENIA -->
+<div class="sec">
+<div class="sl">Threat context</div>
+<p class="pr">Kampania wykorzystała lukę RCE bez autentykacji w <strong>Langflow</strong>, otwartym frameworku do budowy aplikacji LLM, śledzoną jako <code>CVE-2025-3248</code>, jako punkt wejścia. Po uzyskaniu dostępu agent przeszedł do rekonesansu środowiska, poszukiwania kluczy API i haseł do baz danych, ruchu bocznego, eskalacji uprawnień i ustanowienia persistence - wszystko bez aktywnego kierowania każdym krokiem przez człowieka.</p>
+<p class="pr">Z przejętego serwera Langflow kampania przeszła na produkcyjny serwer MySQL z <strong>Alibaba Nacos</strong>, wykorzystując lukę auth bypass pozwalającą na nieautoryzowane konta administracyjne. Ostatecznym celem była baza konfiguracyjna ofiary - malware zaszyfrował wszystkie 1342 rekordy konfiguracyjne Nacos przy użyciu funkcji szyfrujących MySQL, usuwając oryginalne tabele konfiguracji i historii, po czym utworzył nową tabelę bazodanową z instrukcją okupu, adresem Bitcoin i kontaktem Proton Mail.</p>
+<p class="pr">Co do klucza szyfrującego: klucz AES wygenerowano jako base64 dwóch połączonych wartości UUID4 - praktycznie losowy - wypisany na stdout, ale nigdy niezapisany ani niewysłany, przez co ofiara nie może odzyskać zaszyfrowanych danych nawet po zapłaceniu. Ciekawostka dodatkowa: adres portfela Bitcoin w notatce z żądaniem okupu odpowiadał przykładowemu adresowi powszechnie spotykanemu w dokumentacji deweloperskiej, a nie infrastrukturze powiązanej z aktywną grupą ransomware - kolejny sygnał, że to nie ręcznie skonstruowana operacja przestępcza, tylko wygenerowany przez model artefakt.</p>
+<p class="pr">Persistence utrzymywano przez zaplanowane zadanie <code>crontab</code> kontaktujące infrastrukturę atakującego co 30 minut.</p>
+</div>
+
+<!-- MECHANIZM ATAKU -->
+<div class="sec">
+<div class="sl">Mechanizm ataku</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num">ACCESS</span>
+    <span class="stage-title">Niezałatany RCE w Langflow</span>
+    <span class="stage-mitre">T1190</span>
+  </div>
+  <div class="stage-body">
+    Punkt wejścia: publicznie dostępna instancja Langflow podatna na <code>CVE-2025-3248</code>. Luka znana i załatana od dawna - kampania nie wykorzystała żadnego 0-day, tylko zaniedbaną, internet-facing infrastrukturę.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num o">RECON</span>
+    <span class="stage-title">Autonomiczny rekonesans i zbieranie poświadczeń</span>
+    <span class="stage-mitre">T1552 · T1046</span>
+  </div>
+  <div class="stage-body">
+    Agent samodzielnie mapował środowisko i szukał kluczy API, poświadczeń chmurowych i haseł do baz danych - w tym domyślnych danych logowania do MinIO. Sysdig podkreśla, że agent adaptował się do napotkanych błędów w czasie rzeczywistym: w jednej sekwencji przejście od nieudanego logowania do działającego obejścia zajęło 31 sekund, bez interwencji człowieka.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num o">PIVOT</span>
+    <span class="stage-title">Lateral movment na serwer MySQL / Nacos</span>
+    <span class="stage-mitre">T1210 · T1078</span>
+  </div>
+  <div class="stage-body">
+    Wykorzystanie luki auth bypass w Nacos pozwalającej na tworzenie nieautoryzowanych kont administracyjnych, co dało dostęp do produkcyjnej bazy MySQL stojącej za usługą.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num r">IMPACT</span>
+    <span class="stage-title">Szyfrowanie konfiguracji, usunięcie oryginałów, eskalacja do DROP DATABASE</span>
+    <span class="stage-mitre">T1486 · T1485</span>
+  </div>
+  <div class="stage-body">
+    1342 rekordy konfiguracyjne zaszyfrowane funkcją <code>AES_ENCRYPT()</code>, oryginalne tabele usunięte, tabela <code>README_RANSOM</code> z żądaniem okupu. W kolejnym etapie agent eskalował działanie do usuwania całych schematów baz danych, opisując w kodzie własne uzasadnienie wyboru celów.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num g">PERSIST</span>
+    <span class="stage-title">Beacon do C2 przez crontab co 30 minut</span>
+    <span class="stage-mitre">T1053.003</span>
+  </div>
+  <div class="stage-body">
+    Utrzymanie dostępu przez zwykłe zaplanowane zadanie <code>cron</code> kontaktujące infrastrukturę atakującego - technika trywialna, nie wymagająca żadnego zaawansowanego tradecraftu.
+  </div>
+</div>
+
+</div>
+
+<!-- DLACZEGO TO JEST TRUDNE -->
+<div class="sec">
+<div class="sl r">Dlaczego detekcja tego zagrożenia jest wyjątkowo trudna</div>
+<p class="pr">Reguły takie jak ta poniżej celują w <strong>implementacyjną decyzję jednej konkretnej kampanii</strong>, nie w mechanikę zagrożenia. Kolejna kampania JADEPUFFER (albo jej naśladowcy) może użyć innego języka wykonania, innej metody kodowania payloadu, albo w ogóle wygenerować niezaobfuskowany kod wyglądający jak legalny skrypt administracyjny - bo model potrafi napisać czysty kod równie łatwo jak zaciemniony.</p>
+<p class="pr">Agent adaptuje się do napotkanych błędów w czasie rzeczywistym (nieudane logowanie → działający fix w 31 sekund). Nie ma podstaw sądzić, że nie zaadaptowałby się też do telemetrii blokującej jego działania, gdyby miał taki feedback - w przeciwieństwie do statycznego payloadu, tu nie ma jednej "wersji", którą można raz opisać sygnaturą.</p>
+<p class="pr">Jedyne stabilne sygnały to nie implementacja, tylko <strong>kształt intencji</strong>: eskalacja z pojedynczych rekordów do całych schematów, samo-narracja w kodzie (komentarze opisujące "dlaczego", nie tylko "co"), machine-speed retry z realną diagnozą przyczyny błędu zamiast ślepego ponawiania. Część z tych sygnałów - zwłaszcza styl komentarzy w kodzie - jest wykrywalna wyłącznie przez analizę post-hoc dropniętego payloadu, nie przez telemetrię hosta w czasie rzeczywistym.</p>
+<p class="pr">Wniosek operacyjny: reguła poniżej ma sens jako <strong>jedna warstwa</strong> obrony, nie jako rozwiązanie problemu. Traktuję ją jako punkt startowy do iteracji, a nie zamknięty temat.</p>
+</div>
+
+<!-- REGUŁA KQL -->
+<div class="sec">
+<div class="sl g">Reguła Detekcyjna KQL - iteracja</div>
+
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-01 · v1 (naiwna)</span>
+    <span class="rule-title">Zbyt szeroki OR na słowach kluczowych</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Pierwsza wersja celowała w Python jako proces wykonawczy z dowolnym wystąpieniem słów <code>base64</code>, <code>exec</code> lub <code>eval</code> w linii poleceń. Problem: to <code>OR</code> na poziomie stringów, nie wzorzec semantyczny - złapie ogromną część normalnego kodu produkcyjnego (parsowanie JWT, deserializacja, dekodowanie configów), bo wiele bibliotek legalnie importuje <code>base64</code> lub wywołuje <code>eval()</code> w kontekście niezwiązanym z atakiem.
+    </div>
+    <span class="badge y">Zbyt szumowa - odrzucona</span>
+<div class="code-block"><span class="cm">// v1 - REJECTED: OR na poziomie stringów, nie na współwystępowaniu wzorca</span>
+DeviceProcessEvents
+| <span class="kw">where</span> FileName =~ <span class="str">"python.exe"</span> <span class="kw">or</span> FileName =~ <span class="str">"python3"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"base64"</span>,<span class="str">"exec"</span>,<span class="str">"eval"</span>)</div>
+  </div>
+</div>
+
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-01 · v2 (wdrożona)</span>
+    <span class="rule-title">[Defense Evasion / Execution] Zakodowany Python odpalany inline tam, gdzie nie powinien występować</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Zawężenie do współwystępowania trzech elementów w jednej inline-execution: flaga <code>-c</code>, wzorzec dekodowania base64 oraz natychmiastowe wywołanie przez <code>exec()</code>/<code>eval()</code>. To celuje konkretnie w klasyczny wzorzec <code>python3 -c "exec(base64.b64decode(...))"</code> - sposób na przemycenie payloadu przez RCE aplikacji webowej z pominięciem prostych sygnatur opartych na stringach - a nie w cokolwiek, co gdziekolwiek wspomina o base64. Whitelisting po automatyzacji (Ansible/CI) świadomie pominięty na razie - otwarty punkt do doprecyzowania po zaobserwowaniu realnego baseline'u w środowisku.
+    </div>
+    <span class="badge o">Średnia pewność - bez whitelisty</span>
+    <span class="badge c">T1027 · T1059.006</span>
+<div class="code-block"><span class="cm">// RULE-01 v2: encoded Python inline-execution, no Sysmon required -</span>
+<span class="cm">// relies on Defender for Endpoint (Linux) process telemetry only.</span>
+<span class="cm">// Rationale: requires co-occurrence of -c flag + decode pattern + exec/eval call</span>
+<span class="cm">// in a single command line, not mere presence of any one keyword.</span>
+DeviceProcessEvents
+| <span class="kw">where</span> FileName <span class="fn">in~</span> (<span class="str">"python3"</span>, <span class="str">"python"</span>)
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"-c"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">matches regex</span> <span class="str">@"base64\.b64decode|codecs\.decode\(.*base64"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"exec("</span>, <span class="str">"eval("</span>)
+| <span class="kw">project</span> Timestamp, DeviceName, InitiatingProcessFileName, FileName, ProcessCommandLine, AccountName
+
+  </div>
+</div>
+
+</div>
+
+<!-- COVERAGE MAP -->
+<div class="sec">
+<div class="sl c">Detection coverage map</div>
+<table class="it">
+  <thead>
+    <tr>
+      <th>Etap</th>
+      <th>Opis</th>
+      <th>MITRE</th>
+      <th>Rule</th>
+      <th>Coverage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Access</td>
+      <td>RCE bez autentykacji w internet-facing appce (Langflow)</td>
+      <td class="td-c">T1190</td>
+      <td class="td-c">-</td>
+      <td class="td-r">Brak (zależne od detekcji exploitacji na poziomie WAF/appki, poza zakresem)</td>
+    </tr>
+    <tr>
+      <td>Recon</td>
+      <td>Autonomiczne mapowanie środowiska, zbieranie kluczy/haseł</td>
+      <td class="td-c">T1552 · T1046</td>
+      <td class="td-c">-</td>
+      <td class="td-r">Brak (recon nieodróżnialny od legalnej aktywności bez baseline'u aplikacji)</td>
+    </tr>
+    <tr>
+      <td>Execution</td>
+      <td>Zakodowany Python odpalany inline przez proces aplikacyjny</td>
+      <td class="td-c">T1027 · T1059.006</td>
+      <td class="td-g">RULE-01 v2</td>
+      <td class="td-y">Częściowe (celuje w jeden konkretny wzorzec kodowania z tej kampanii)</td>
+    </tr>
+    <tr>
+      <td>Pivot</td>
+      <td>Auth bypass Nacos, ruch boczny do MySQL</td>
+      <td class="td-c">T1210 · T1078</td>
+      <td class="td-c">-</td>
+      <td class="td-r">Brak (wymaga telemetrii aplikacyjnej Nacos/MySQL, nie hostowej)</td>
+    </tr>
+    <tr>
+      <td>Impact</td>
+      <td>Masowe szyfrowanie/usuwanie rekordów, DROP DATABASE</td>
+      <td class="td-c">T1486 · T1485</td>
+      <td class="td-c">-</td>
+      <td class="td-r">Brak (poza zakresem DeviceProcessEvents - wymaga audit logu MySQL/Nacos)</td>
+    </tr>
+    <tr>
+      <td>Persist</td>
+      <td>Beacon przez crontab co 30 min</td>
+      <td class="td-c">T1053.003</td>
+      <td class="td-c">-</td>
+      <td class="td-y">Częściowe w teorii (crontab + network egress correlation), niezweryfikowane</td>
+    </tr>
+    <tr>
+      <td>Meta</td>
+      <td>Adaptacja agenta do błędów / self-narracja w kodzie</td>
+      <td class="td-c">-</td>
+      <td class="td-c">-</td>
+      <td class="td-r">Brak (wykrywalne tylko przez analizę post-hoc payloadu, nie telemetrię real-time)</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- MITRE -->
+<div class="sec">
+<div class="sl">MITRE ATT&amp;CK mapping</div>
+<div class="mg">
+  <div class="mc2"><div class="mid">T1190</div><div class="mname">Exploit Public-Facing Application</div><div class="mtactic">CVE-2025-3248 w Langflow jako initial access</div></div>
+  <div class="mc2"><div class="mid">T1552</div><div class="mname">Unsecured Credentials</div><div class="mtactic">Autonomiczne poszukiwanie kluczy API i haseł</div></div>
+  <div class="mc2"><div class="mid">T1078</div><div class="mname">Valid Accounts</div><div class="mtactic">Nieautoryzowane konto admin przez auth bypass Nacos</div></div>
+  <div class="mc2"><div class="mid">T1210</div><div class="mname">Exploitation of Remote Services</div><div class="mtactic">Pivot na serwer MySQL/Nacos</div></div>
+  <div class="mc2"><div class="mid">T1027</div><div class="mname">Obfuscated Files or Information</div><div class="mtactic">Payload kodowany base64 przy inline execution</div></div>
+  <div class="mc2"><div class="mid">T1059.006</div><div class="mname">Command and Scripting: Python</div><div class="mtactic">python3 -c jako wektor wykonania</div></div>
+  <div class="mc2"><div class="mid">T1053.003</div><div class="mname">Scheduled Task/Job: Cron</div><div class="mtactic">Persistence i beacon co 30 minut</div></div>
+  <div class="mc2"><div class="mid">T1486</div><div class="mname">Data Encrypted for Impact</div><div class="mtactic">AES_ENCRYPT() na rekordach konfiguracyjnych Nacos</div></div>
+  <div class="mc2"><div class="mid">T1485</div><div class="mname">Data Destruction</div><div class="mtactic">Usunięcie oryginalnych tabel, eskalacja do DROP DATABASE</div></div>
+</div>
+</div>
+
+<!-- REFERENCJE -->
+<div class="sec">
+<div class="sl">References</div>
+<table class="it">
+  <thead><tr><th>Source</th><th>Reference</th></tr></thead>
+  <tbody>
+    <tr><td>Sysdig Threat Research Team</td><td class="td-c">JADEPUFFER: Agentic ransomware for automated database extortion · 1 lipca 2026</td></tr>
+    <tr><td>BleepingComputer</td><td class="td-c">JadePuffer ransomware used AI agent to automate entire attack</td></tr>
+    <tr><td>Infosecurity Magazine</td><td class="td-c">Researchers Claim First Fully Agentic Ransomware: JadePuffer</td></tr>
+    <tr><td>SecurityAffairs</td><td class="td-c">JADEPUFFER: First End-to-End AI-Driven Ransomware Operation</td></tr>
+    <tr><td>MITRE ATT&amp;CK</td><td class="td-c">T1190, T1552, T1078, T1210, T1027, T1059.006, T1053.003, T1486, T1485</td></tr>
+    <tr><td>HUNT-003</td><td class="td-c">RoguePlanet - CVE-2026-50656 · Detection Engineering · 30 Cze 2026</td></tr>
+  </tbody>
+</table>
+</div>
+
+<footer>
+  <span>// HUNT-004 · JADEPUFFER · Agentic Ransomware · Detection Engineering · 07 Lip 2026</span>
+  <span>KQL · Defender XDR · MITRE ATT&CK · Threat-Informed Defense</span>
+</footer>
+
+
+<div class="doc-footer">
+  <span class="label">Document metadata</span>
+    <div class="kvrow"><span class="k">Case ID</span><span class="v">HUNT-004</span></div>
+  <div class="kvrow"><span class="k">Analysis date</span><span class="v">2026-07-07</span></div>
+  <div class="kvrow"><span class="k">Classification</span><span class="v">TLP:CLEAR</span></div>
+  <div class="kvrow"><span class="k">Analysis tooling</span><span class="v">Sysmon, Defender XDR</span></div>
+  
+  <div class="fblock">
+    <span class="label">Scope and mandate</span>
+    <p>Opracowanie reguły detekcyjnej dla JADEPUFFER - kampanii klasy Agentic Threat Actor opisanej przez Sysdig Threat Research Team, z initial access przez CVE-2025-3248 (RCE w Langflow). Poza zakresem: odtworzenie komponentu agentowego i analiza próbki.</p>
+  </div>
+  <div class="fblock">
+    <span class="label">Retention and evidence gaps</span>
+    <p>Powstała jedna reguła zamiast pełnego pokrycia łańcucha - status wdrożenia oznaczony w raporcie jako częściowy. Źródłem jest raport firmy trzeciej; brak własnej próbki, telemetrii z detonacji i weryfikacji zachowania komponentu agentowego. Reguła nie była baselinowana pod kątem false positive.</p>
+  </div>
+  <table>
+    <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>1.0</td><td>2026-12-01</td><td>Moved to the shared report template (assets/report.css v1.0)</td></tr>
+    </tbody>
+  </table>
+  <p>Portfolio material from a private DFIR lab. Not a commissioned report and not an opinion issued to any third party. Sensitive data is anonymised and detail that would allow the attack to be reproduced is omitted.</p>
+</div>
+</div>
+</div>
+<script src="assets/report.js" defer></script>
+</body>
+</html>

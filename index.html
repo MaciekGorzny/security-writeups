@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Security Research - Blue Team DFIR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* reguly wlasne tej strony - reszta pochodzi z assets/report.css */
+.intro { font-size:14.5px;color:var(--ink-dim);max-width:64ch;line-height:1.75;margin-bottom:36px; }
+.intro strong { color:var(--ink);font-weight:600; }
+.skills { display:flex;flex-wrap:wrap;gap:8px;margin-bottom:48px; }
+.skill { font-size:12px;padding:5px 12px;border:1px solid var(--border2);color:var(--ink-dim);border-radius:3px; }
+.tabs { display:flex;gap:6px;margin-bottom:28px;border-bottom:1px solid var(--border);padding-bottom:16px;flex-wrap:wrap; }
+.tabbtn { background:transparent;color:var(--ink-dim);border:1px solid var(--border2);font-size:12px;padding:6px 14px;border-radius:3px;cursor:pointer;font-family:inherit;transition:all .15s; }
+.tabbtn:hover { border-color:var(--steel);color:var(--steel); }
+.tabbtn.active { background:var(--steel-bg);color:var(--steel);border-color:var(--steel-border); }
+.tabbtn .cnt { opacity:.6;margin-left:5px; }
+.rows { display:flex;flex-direction:column;gap:1px;background:var(--border);border:1px solid var(--border);margin-bottom:44px; }
+.row { display:flex;align-items:center;gap:16px;background:var(--bg2);padding:13px 22px;text-decoration:none;transition:background .15s; }
+.row:hover { background:var(--bg3); }
+.row-id { font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--ink-faint);min-width:88px; }
+.row-title { font-size:13px;color:var(--ink-dim);flex:1;line-height:1.45; }
+.row:hover .row-title { color:var(--ink); }
+.row-status { font-family:'IBM Plex Mono',monospace;font-size:10px;padding:2px 9px;border-radius:3px;white-space:nowrap;border:1px solid var(--border2);color:var(--ink-faint);text-transform:uppercase;letter-spacing:.05em; }
+.row-status.ok { color:var(--green);border-color:var(--green-border);background:var(--green-bg); }
+.row-date { font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--ink-faint);min-width:92px;text-align:right;white-space:nowrap; }
+@media(max-width:640px) {
+.row { flex-wrap:wrap;gap:8px 14px; }
+.row-title { flex-basis:100%;order:3; }
+.row-date { order:5;width:100%;text-align:left; }
+}
+.about { background:var(--bg2);border:1px solid var(--border);padding:26px 30px;margin-bottom:24px; }
+.about h3 { font-size:13px;font-weight:600;margin:0 0 12px; }
+.about p { font-size:13px;color:var(--ink-dim);line-height:1.8;margin:0 0 14px;max-width:70ch; }
+.about p:last-child { margin-bottom:0; }
+.about strong { color:var(--ink); }
+</style>
+<script>/* motyw przed pierwszym malowaniem - bez mignięcia */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+<div class="tlp-bar clear">TLP:CLEAR &middot; DFIR LAB &middot; PORTFOLIO MATERIAL</div>
+<div class="wrap">
+
+  <div class="doc-id">Blue Team &middot; Threat Analysis &amp; Incident Response</div>
+  <h1>Security <em>Research</em></h1>
+
+  <p class="intro">Detection hunts, malware analysis and tooling built for a private DFIR lab.
+  <strong>Stack:</strong> Microsoft Sentinel, Defender XDR, KQL, SOAR, ANY.RUN, CyberChef, REMnux, Windows Sandbox, Sysmon, Procmon, Wazuh. Every report is built on real evidence; sensitive data is anonymised and exploitation detail is left out.</p>
+
+  <div class="skills">
+    <span class="skill">Microsoft Sentinel</span>
+    <span class="skill">Defender XDR</span>
+    <span class="skill">KQL &middot; Advanced Hunting</span>
+    <span class="skill">Incident Response</span>
+    <span class="skill">Malware Analysis</span>
+    <span class="skill">REMnux &middot; Linux</span>
+    <span class="skill">FlareVM</span>
+    <span class="skill">SOAR &middot; Playbooks</span>
+    <span class="skill">Detection Engineering</span>
+    <span class="skill">MITRE ATT&amp;CK</span>
+    <span class="skill">Threat Intelligence</span>
+    <span class="skill">Sysmon &middot; Procmon</span>
+    <span class="skill">Azure Security</span>
+    <span class="skill">Phishing Analysis</span>
+  </div>
+
+  <section>
+    <h2><span class="n">01</span> Portfolio at a glance</h2>
+    <div class="stats">
+      <div class="stat"><div class="stat-val">14</div><div class="stat-label">Hunt reports</div></div>
+      <div class="stat"><div class="stat-val">2</div><div class="stat-label">Projects</div></div>
+      <div class="stat"><div class="stat-val">18</div><div class="stat-label">KQL queries</div></div>
+      <div class="stat"><div class="stat-val">26</div><div class="stat-label">Archived</div></div>
+      <div class="stat"><div class="stat-val">VI-XII</div><div class="stat-label">2026 range</div></div>
+      <div class="stat"><div class="stat-val">1.0</div><div class="stat-label">Template version</div></div>
+    </div>
+  </section>
+
+  <div class="tabs" role="group" aria-label="Filtr kategorii">
+    <button class="tabbtn active" data-cat="all" type="button">Everything <span class="cnt">17</span></button>
+    <button class="tabbtn" data-cat="hunt" type="button">Hunt <span class="cnt">14</span></button>
+    <button class="tabbtn" data-cat="project" type="button">Projects <span class="cnt">2</span></button>
+    <button class="tabbtn" data-cat="kql" type="button">KQL library <span class="cnt">1</span></button>
+  </div>
+
+  <div data-section="hunt">
+    <h2><span class="n">02</span> Hunt reports</h2>
+    <p class="sec-note">Ordered by case number. The date shown is the date of analysis, not of publication - some reports were written well before they reached this portfolio, so the dates do not run in sequence.</p>
+    <div class="rows">
+      <a class="row" href="hunt-014-dracarys.html">
+        <span class="row-id">HUNT-014</span>
+        <span class="row-title">GOAD Dracarys - an agent-run intrusion measured against the defender&#39;s telemetry</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">03 Dec 2026</span>
+      </a>
+      <a class="row" href="hunt-013-mopsstealer.html">
+        <span class="row-id">HUNT-013</span>
+        <span class="row-title">MopsStealer / RedHive - an infostealer that collects AI coding-agent credentials</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">01 Dec 2026</span>
+      </a>
+      <a class="row" href="hunt-012-ekgroup.html">
+        <span class="row-id">HUNT-012</span>
+        <span class="row-title">Payment skimmer on ekgroup.pl - a Magecart-style compromise of a PrestaShop checkout</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">14 Sep 2026</span>
+      </a>
+      <a class="row" href="hunt-011-flashupdater.html">
+        <span class="row-id">HUNT-011</span>
+        <span class="row-title">Adobe Flash Updater - fake download page dropping GoTo Resolve as a silent RAT</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">Sep 2026</span>
+      </a>
+      <a class="row" href="hunt-010.html">
+        <span class="row-id">HUNT-010</span>
+        <span class="row-title">ClickFix on a compromised Polish website - from fake CAPTCHA to Vidar in memory</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">25 Sep 2026</span>
+      </a>
+      <a class="row" href="hunt-009-brokenpipe.html">
+        <span class="row-id">HUNT-009</span>
+        <span class="row-title">BrokenPipe.exe - trust control bypass in the Steam Client Service</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">16 Sep 2026</span>
+      </a>
+      <a class="row" href="hunt-008-shieldcrash.html">
+        <span class="row-id">HUNT-008</span>
+        <span class="row-title">ShieldCrash.exe - ELAM bypass via an NTFS reparse point and hive relocation</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">10 Sep 2026</span>
+      </a>
+      <a class="row" href="hunt-007-shieldbreak.html">
+        <span class="row-id">HUNT-007</span>
+        <span class="row-title">ShieldBreak.exe - Cloud Filter ADS bypass and a Sysmon blind spot</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">13 Aug 2026</span>
+      </a>
+      <a class="row" href="hunt-006-legacyhive.html">
+        <span class="row-id">HUNT-006</span>
+        <span class="row-title">Automated DFIR lab - first run against legacyhive.exe, static versus dynamic</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">02 Aug 2026</span>
+      </a>
+      <a class="row" href="hunt-005.html">
+        <span class="row-id">HUNT-005</span>
+        <span class="row-title">LegacyHive - threat-informed detection engineering</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">19 Jul 2026</span>
+      </a>
+      <a class="row" href="hunt-004.html">
+        <span class="row-id">HUNT-004</span>
+        <span class="row-title">JADEPUFFER - agentic ransomware, detection engineering</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">07 Jul 2026</span>
+      </a>
+      <a class="row" href="hunt-003.html">
+        <span class="row-id">HUNT-003</span>
+        <span class="row-title">RoguePlanet - CVE-2026-50656, detection engineering</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">30 Jun 2026</span>
+      </a>
+      <a class="row" href="hunt-002.html">
+        <span class="row-id">HUNT-002</span>
+        <span class="row-title">Prinz Eugen Ransomware - ROOTBOY, detection engineering</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">21 Jun 2026</span>
+      </a>
+      <a class="row" href="hunt-001.html">
+        <span class="row-id">HUNT-001</span>
+        <span class="row-title">The Gentlemen Ransomware - Storm-2697, RaaS, Go encryptor</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">17 Jun 2026</span>
+      </a>
+    </div>
+  </div>
+
+  <div data-section="project">
+    <h2><span class="n">03</span> Projects</h2>
+    <div class="rows">
+      <a class="row" href="project-dfir-lab.html">
+        <span class="row-id">PROJECT</span>
+        <span class="row-title">dfir-lab-mcp - an MCP broker automating detonation and DFIR telemetry</span>
+        <span class="row-status ok">in use</span>
+        <span class="row-date">06-15 Aug 2026</span>
+      </a>
+      <a class="row" href="project-mcp.html">
+        <span class="row-id">PROJECT</span>
+        <span class="row-title">MCP Blue Team Server - Operation Cyber Flag 2026</span>
+        <span class="row-status ok">closed</span>
+        <span class="row-date">26-27 May 2026</span>
+      </a>
+    </div>
+  </div>
+
+  <div data-section="kql">
+    <h2><span class="n">04</span> Detection library</h2>
+    <div class="rows">
+      <a class="row" href="kql-library.html">
+        <span class="row-id">KQL LIB</span>
+        <span class="row-title">KQL Detection Library - Microsoft Defender Advanced Hunting, custom rules</span>
+        <span class="row-status">18 queries</span>
+        <span class="row-date">Apr 2026</span>
+      </a>
+    </div>
+  </div>
+
+  <section>
+    <h2><span class="n">05</span> About this portfolio</h2>
+    <div class="about">
+      <h3>Scope and method</h3>
+      <p>The material is produced in an isolated DFIR lab (Windows 11, REMnux, FlareVM) with telemetry from Sysmon, Procmon, auditd and Wazuh. Samples come from public campaigns observed in the Polish threat landscape or from repositories of offensive tooling. Detonation happens in the lab only, with no contact with production infrastructure.</p>
+      <p><strong>Conventions:</strong> every report carries a case identifier, a date, a TLP classification and an open-questions section stating what could not be established. The reports contain no working exploit code and no detail that would allow the attack to be reproduced - they describe the mechanism at the level needed to build detection.</p>
+      <p><strong>Archive:</strong> 26 earlier phishing-campaign analyses and incident write-ups (THREAT-003 … THREAT-027, INC-7936, INC-7987) live in the <code>archive/</code>directory. They were written in the previous template and are no longer maintained.</p>
+    </div>
+  </section>
+
+  <div class="doc-footer">
+    <span class="label">Document metadata</span>
+    <table>
+      <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+      <tbody>
+        <tr><td>1.0</td><td>2026-12-01</td><td>Reports unified on a shared template; THREAT and INC series archived</td></tr>
+      </tbody>
+    </table>
+    <p>Classified TLP:CLEAR. Portfolio material - not a commissioned report and not an opinion issued to any third party.</p>
+  </div>
+
+</div>
+<script>
+  (function(){
+    var tabs = document.querySelectorAll('.tabbtn');
+    var sections = document.querySelectorAll('[data-section]');
+    tabs.forEach(function(t){
+      t.addEventListener('click', function(){
+        tabs.forEach(function(x){ x.classList.remove('active'); });
+        t.classList.add('active');
+        var cat = t.getAttribute('data-cat');
+        sections.forEach(function(s){
+          s.style.display = (cat === 'all' || s.getAttribute('data-section') === cat) ? '' : 'none';
+        });
+      });
+    });
+  })();
+</script>
+<script src="assets/report.js" defer></script>
+</body>
+</html>

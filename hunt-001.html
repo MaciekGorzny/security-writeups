@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUNT-001 - The Gentlemen Ransomware · Threat-Informed Detection Engineering · Storm-2697</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* reguly wlasne tej strony - reszta pochodzi z assets/report.css */
+.stage-body .hl-g { color:var(--green);font-weight:700; }
+</style>
+<script>/* motyw przed pierwszym malowaniem - bez mignięcia */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+<div class="tlp-bar clear">TLP:CLEAR &middot; DFIR LAB &middot; PORTFOLIO MATERIAL</div>
+<div class="wrap">
+
+<nav class="nav">
+  <a href="index.html">← Portfolio</a>
+  <span>/</span>
+  <a href="kql-library.html">KQL Library</a>
+  <span>/</span>
+  <span style="color:var(--cyan)">HUNT-001</span>
+</nav>
+
+<div class="eyebrow">Detection Engineering · Threat-Informed Defense · Ransomware</div>
+<h1>The Gentlemen Ransomware -<br><span>Threat-Informed Detection Engineering</span><br>Storm-2697 · RaaS · Go encryptor · June 2026</h1>
+
+<div class="meta">
+  <div class="mc"><div class="ml">ID</div><div class="mv a">HUNT-001</div></div>
+  <div class="mc"><div class="ml">Date</div><div class="mv">17 Jun 2026</div></div>
+  <div class="mc"><div class="ml">Type</div><div class="mv c">Detection Engineering</div></div>
+  <div class="mc"><div class="ml">TI source</div><div class="mv">MS Threat Intelligence</div></div>
+  <div class="mc"><div class="ml">Actor</div><div class="mv r">Storm-2697</div></div>
+  <div class="mc"><div class="ml">Malware</div><div class="mv r">The Gentlemen</div></div>
+  <div class="mc"><div class="ml">Language</div><div class="mv">Go + Garble</div></div>
+  <div class="mc"><div class="ml">Model</div><div class="mv o">RaaS</div></div>
+  <div class="mc"><div class="ml">KQL rules</div><div class="mv g">6</div></div>
+  <div class="mc"><div class="ml">MITRE Tactics</div><div class="mv c">5</div></div>
+  <div class="mc"><div class="ml">Status</div><div class="mv g">Deployed ✓</div></div>
+</div>
+
+<div class="exec-summary">
+  <div class="label">Executive summary</div>
+  <p>Microsoft Threat Intelligence published a report on 28 May 2026 on the <strong>The Gentlemen</strong>ransomware, operated by <strong>Storm-2697</strong> under a RaaS model, with an encryptor written in Go and obfuscated with Garble.</p>
+  <p>On that basis we produced <strong>6 KQL rules covering 5 MITRE ATT&amp;CK tactics</strong> - written, deployed in a test environment and checked for false positives before being rolled out across the full estate.</p>
+  <p>This is not a production incident report: no sample was obtained or detonated, and every technical finding comes from a third-party report.</p>
+</div>
+
+<div class="notice grey">
+  <div class="notice-icon">ℹ️</div>
+  <div class="notice-body"><strong>Methodology</strong><br>
+  Analysis of the MS TI report → identification of detection artefacts per attack phase → KQL rule construction → staged rollout to selected server groups → false-positive verification → rollout to all endpoints and servers.</div>
+</div>
+
+<!-- KONTEKST ZAGROŻENIA -->
+<div class="sec">
+<div class="sl">Threat context</div>
+<p class="pr">The Gentlemen is a ransomware-as-a-service (RaaS) operation tracked by Microsoft as <strong>Storm-2697</strong>. The platform has been active since mid-2025 and open to affiliates since September 2025. It struck a formal partnership with BreachForums to recruit pentesters and initial access brokers.</p>
+<p class="pr">The malware is written in <strong>Go</strong>, obfuscated with <strong>Garble</strong>and targets Windows environments. It uses <strong>double extortion</strong> - encrypting data and exfiltrating it beforehand, which increases the pressure on the victim.</p>
+<p class="pr">Recorded victims span education, transport, healthcare and the <strong>financial sector</strong> - across North and South America, Europe, Africa and Asia.</p>
+
+<p class="pr"><strong>What makes The Gentlemen technically distinctive:</strong></p>
+<p class="pr">Per-file encryption with an ephemeral key <strong>Curve25519 + XChaCha20</strong> - every file is encrypted under its own key. Encryption speed flags (<code>--ultrafast</code>, <code>--superfast</code>, <code>--fast</code>) let the operator encrypt as little as 0.9% of a large file's contents, which dramatically accelerates the attack. The most characteristic element: <strong>self-propagation through 21 parallel lateral movement techniques per host</strong> - PsExec, WMIC, scheduled tasks (user + SYSTEM), Windows services, PowerShell remoting, PS WMI.</p>
+</div>
+
+<!-- ŁAŃCUCH ATAKU -->
+<div class="sec">
+<div class="sl">Attack chain by phase</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num">FAZA 1</span>
+    <span class="stage-title">Local staging - SMB share with anonymous access</span>
+    <span class="stage-mitre">T1021.002 · T1078</span>
+  </div>
+  <div class="stage-body">
+    The malware copies its executable to <code>C:\Temp</code>, creates a hidden SMB share <code>share$</code> pointing at that directory, and edits LSA registry keys to allow anonymous access. This lets the payload be pulled from <code>\\&lt;infected_host&gt;\share$</code> without valid credentials.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num">FAZA 2</span>
+    <span class="stage-title">PsExec drop - embedded copy or download from Sysinternals Live</span>
+    <span class="stage-mitre">T1570 · T1105</span>
+  </div>
+  <div class="stage-body">
+    The malware unpacks an embedded copy of PsExec into <code>C:\Temp\psexec.exe</code>. If that fails it downloads PsExec directly from <code>live.sysinternals.com</code> through PowerShell. Both the drop into <code>C:\Temp</code> and the fetch from an external URL are <span class="hl-r">detectable</span>.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num">FAZA 3</span>
+    <span class="stage-title">Network enumeration - discovery of remote hosts</span>
+    <span class="stage-mitre">T1018 · T1135 · T1069.002</span>
+  </div>
+  <div class="stage-body">
+    Enumeration of workstations, servers and domain controllers as propagation candidates. Uses <code>net.exe</code>, <code>nltest.exe</code>, <code>nslookup.exe</code> with the usual domain reconnaissance flags.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num r">FAZA 4</span>
+    <span class="stage-title">Defense evasion on remote hosts - PowerShell blob</span>
+    <span class="stage-mitre">T1562.001 · T1112</span>
+  </div>
+  <div class="stage-body">
+    Before deploying the payload to a remote host, the malware remotely runs a PowerShell blob that disables Defender real-time monitoring and the Windows Firewall on all profiles, enables SMB1, grants permissive NTFS access and edits LSA keys for anonymous access. <span class="hl-r">One of the strongest detection signals in the chain.</span>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num o">FAZA 5</span>
+    <span class="stage-title">Payload deployment - 21 parallel lateral movement techniques</span>
+    <span class="stage-mitre">T1021 · T1047 · T1053.005 · T1543.003 · T1059.001</span>
+  </div>
+  <div class="stage-body">
+    For every discovered host the malware launches <span class="hl-r">all of the techniques below at once</span>, regardless of whether the earlier ones succeeded:
+    <br><br>
+    <span class="hl-c">5.1</span> - Remote file copy through the <code>C$</code> admin share<br>
+    <span class="hl-c">5.2</span> - PsExec (multi-stage: defense evasion blob → payload → <code>-h -c -f</code>)<br>
+    <span class="hl-c">5.3</span> - WMIC remote process creation (<code>wmic.exe /node process call create</code>)<br>
+    <span class="hl-c">5.4</span> - Scheduled tasks, user context: <code>DefU</code>, <code>UpdateGU</code>, <code>UpdateGU2</code><br>
+    <span class="hl-c">5.5</span> - Scheduled tasks, SYSTEM context: the same names<br>
+    <span class="hl-c">5.6</span> - Windows services: <code>DefSvc</code>, <code>UpdateSvc</code>, <code>UpdateSvc2</code><br>
+    <span class="hl-c">5.7</span> - PowerShell remoting (<code>Invoke-Command</code> over WinRM)<br>
+    <span class="hl-c">5.8</span> - PowerShell WMI (<code>Win32_Process</code> through PS instead of wmic.exe)
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num y">FAZA 6</span>
+    <span class="stage-title">Pre-encryption - privilege escalation and defense evasion</span>
+    <span class="stage-mitre">T1053.005 · T1562.001 · T1490 · T1070.001</span>
+  </div>
+  <div class="stage-body">
+    On the infected host: creation of a scheduled task <code>gentlemen_system</code> as SYSTEM (<code>/SC ONCE /RU SYSTEM</code>), disabling Defender and excluding the whole of <code>C:\</code>, deleting Volume Shadow Copies with <code>vssadmin</code> i <code>wmic</code>, clearing the System, Application and Security logs with <code>wevtutil cl</code>, and removing prefetch and PSReadline history.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num r">FAZA 7</span>
+    <span class="stage-title">Encryption - per-file Curve25519 + XChaCha20</span>
+    <span class="stage-mitre">T1486</span>
+  </div>
+  <div class="stage-body">
+    Encryption with an ephemeral key per file. The <code>--full</code> mode starts two processes: <code>--system</code> for local drives, through a scheduled task running as SYSTEM, and <code>--shares</code> for network shares. Speed flags allow a minimal fragment of each file to be encrypted (0.9% with <code>--ultrafast</code>), which radically shortens the operation.
+  </div>
+</div>
+
+</div>
+
+<!-- REGUŁY DETEKCYJNE -->
+<div class="sec">
+<div class="sl g">KQL detection rules</div>
+
+<!-- REGUŁA 1 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-01</span>
+    <span class="rule-title">[Persistence / PrivEsc - T1053.005] Suspicious Scheduled Task Creation</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects scheduled tasks created with the hardcoded names characteristic of The Gentlemen (<code>gentlemen_system</code>, <code>UpdateGU</code>, <code>DefU</code>) or with a flag combination typical of privilege escalation: <code>/Create</code> + trigger <code>ONSTART/ONLOGON/ONCE</code> + <code>/RU SYSTEM</code> lub <code>/RL HIGHEST</code>. Covers both local and remote task creation (phases 5.4 and 5.5).
+    </div>
+<div class="code-block"><span class="cm">// UpdateGU / DefU / gentlemen_system - hardcoded task names in The Gentlemen ransomware (Storm-2697)</span>
+<span class="kw">let</span> <span class="hl">suspicious_tasks</span> = <span class="fn">dynamic</span>([<span class="str">"UpdateSystem"</span>, <span class="str">"UpdateUser"</span>, <span class="str">"gentlemen_system"</span>, <span class="str">"DefU"</span>, <span class="str">"UpdateGU"</span>, <span class="str">"UpdateGU2"</span>]);
+<span class="kw">let</span> <span class="hl">whitelist_tasks</span> = <span class="fn">dynamic</span>([<span class="str">"TeamViewer_.exe"</span>]);
+DeviceProcessEvents
+| <span class="kw">where</span> FileName =~ <span class="str">"schtasks.exe"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (suspicious_tasks)
+   <span class="kw">or</span> (
+        ProcessCommandLine <span class="fn">has</span> <span class="str">"/Create"</span>
+        <span class="kw">and</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"/SC ONSTART"</span>, <span class="str">"/SC ONLOGON"</span>, <span class="str">"/SC ONCE"</span>)
+        <span class="kw">and</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"/RU SYSTEM"</span>, <span class="str">"/RL HIGHEST"</span>)
+        <span class="kw">and not</span> (ProcessCommandLine <span class="fn">has_any</span> (whitelist_tasks))
+      )
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, ReportId, AccountName, FileName,
+          ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine
+| <span class="kw">order by</span> Timestamp <span class="kw">desc</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 2 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-02</span>
+    <span class="rule-title">[Impact - T1486] The Gentlemen Encryptor Execution</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects the encryptor launching, keyed on its mandatory <code>--password</code> combined with its characteristic operational flags. Every run of The Gentlemen requires a password, which makes it a unique anchor for this campaign.
+    </div>
+<div class="code-block"><span class="kw">let</span> <span class="hl">whitelist_process</span> = <span class="fn">dynamic</span>([<span class="str">"chrome.exe"</span>]);
+DeviceProcessEvents
+| <span class="kw">where</span> FileName <span class="fn">!in~</span> (whitelist_process)
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"--password"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"--path"</span>, <span class="str">"--T"</span>, <span class="str">"--silent"</span>, <span class="str">"--system"</span>,
+    <span class="str">"--shares"</span>, <span class="str">"--full"</span>, <span class="str">"--spread"</span>, <span class="str">"--ultrafast"</span>,
+    <span class="str">"--superfast"</span>, <span class="str">"--fast"</span>, <span class="str">"--keep"</span>, <span class="str">"--wipe"</span>)
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, ReportId, AccountName, FileName,
+          FolderPath, SHA1, ProcessCommandLine,
+          InitiatingProcessFileName, InitiatingProcessCommandLine</div>
+  </div>
+</div>
+
+<!-- REGUŁA 3 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-03</span>
+    <span class="rule-title">[Defense Evasion - T1562.001] Defender Exclusion or Protection Disabled</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects Defender protection being disabled or exclusions being added through PowerShell. The <code>HighSeverity</code> column flags cases where an entire volume is excluded <code>C:\</code> - behaviour that is extremely rare legitimately and characteristic of The Gentlemen's phase 4 and pre-encryption stages.
+    </div>
+<div class="code-block"><span class="kw">let</span> <span class="hl">whitelist_process</span> = <span class="fn">dynamic</span>([<span class="str">"MpCmdRun.exe"</span>, <span class="str">"ConfigSecurityPolicy.exe"</span>]);
+DeviceProcessEvents
+| <span class="kw">where</span> InitiatingProcessFileName <span class="fn">!in~</span> (whitelist_process)
+| <span class="kw">where</span> FileName <span class="fn">in~</span> (<span class="str">"powershell.exe"</span>, <span class="str">"pwsh.exe"</span>, <span class="str">"cmd.exe"</span>)
+| <span class="kw">extend</span> <span class="hl">HighSeverity</span> = ProcessCommandLine <span class="fn">contains</span> <span class="str">"C:\\"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"ExclusionPath"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"Set-MpPreference"</span>, <span class="str">"Add-MpPreference"</span>,
+    <span class="str">"DisableRealtimeMonitoring"</span>, <span class="str">"ExclusionPath"</span>, <span class="str">"ExclusionProcess"</span>)
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, ReportId, AccountName, FileName,
+          ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine,
+          HighSeverity
+| <span class="kw">order by</span> Timestamp <span class="kw">desc</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 4 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-04</span>
+    <span class="rule-title">[Defense Evasion / Impact - T1490, T1070.001] Shadow Copy Deletion and Event Log Clearing</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects deletion of Volume Shadow Copies through <code>vssadmin</code> lub <code>wmic</code> and clearing of event logs through <code>wevtutil</code>. The Gentlemen runs all three in sequence during pre-encryption. The rule combines both behaviours in a single query.
+    </div>
+<div class="code-block">DeviceProcessEvents
+| <span class="kw">where</span> (FileName =~ <span class="str">"vssadmin.exe"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has_all</span> (<span class="str">"delete"</span>, <span class="str">"shadows"</span>))
+   <span class="kw">or</span> (FileName =~ <span class="str">"wmic.exe"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"shadowcopy"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"delete"</span>)
+   <span class="kw">or</span> (FileName =~ <span class="str">"wevtutil.exe"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"cl"</span>, <span class="str">"clear-log"</span>))
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, ReportId, AccountName, FileName,
+          ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine
+| <span class="kw">order by</span> Timestamp <span class="kw">desc</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 5 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-05</span>
+    <span class="rule-title">[Lateral Movement / Execution - T1543.003] Suspicious Service Creation</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects creation of Windows services using The Gentlemen's hardcoded names: <code>DefSvc</code>, <code>UpdateSvc</code>, <code>UpdateSvc2</code>. These names are hardcoded in the malware, so false positives in a normal environment are zero. The highest-confidence rule in this set.
+    </div>
+<div class="code-block"><span class="cm">// DefSvc / UpdateSvc / UpdateSvc2 - hardcoded service names in The Gentlemen (Storm-2697)</span>
+<span class="kw">let</span> <span class="hl">gentlemen_services</span> = <span class="fn">dynamic</span>([<span class="str">"DefSvc"</span>, <span class="str">"UpdateSvc"</span>, <span class="str">"UpdateSvc2"</span>]);
+DeviceProcessEvents
+| <span class="kw">where</span> FileName =~ <span class="str">"sc.exe"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"create"</span>
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (gentlemen_services)
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, AccountName,
+          ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine</div>
+  </div>
+</div>
+
+<!-- REGUŁA 6 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-06</span>
+    <span class="rule-title">[Lateral Movement / Execution - T1021, T1047] WMI Remote Process from Staging Path</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Detects remote process creation through WMI (both <code>wmic.exe</code> jak i PowerShell <code>Win32_Process</code>) from the characteristic staging paths: <code>C:\Temp\</code> lub <code>share$</code>. The path context rules out legitimate WMI use in the environment. Covers phases 5.3 and 5.8 of The Gentlemen.
+    </div>
+<div class="code-block">DeviceProcessEvents
+| <span class="kw">where</span> (FileName =~ <span class="str">"wmic.exe"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">contains</span> <span class="str">"process call create"</span>
+    <span class="kw">and</span> (ProcessCommandLine <span class="fn">contains</span> <span class="str">"C:\\Temp\\"</span>
+        <span class="kw">or</span> ProcessCommandLine <span class="fn">contains</span> <span class="str">"share$"</span>))
+   <span class="kw">or</span> (FileName <span class="fn">in~</span> (<span class="str">"powershell.exe"</span>, <span class="str">"pwsh.exe"</span>)
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"Win32_Process"</span>
+    <span class="kw">and</span> ProcessCommandLine <span class="fn">has</span> <span class="str">"Create"</span>
+    <span class="kw">and</span> (ProcessCommandLine <span class="fn">contains</span> <span class="str">"C:\\Temp\\"</span>
+        <span class="kw">or</span> ProcessCommandLine <span class="fn">contains</span> <span class="str">"share$"</span>))
+| <span class="kw">project</span> Timestamp, DeviceId, DeviceName, AccountName, FileName,
+          ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine
+| <span class="kw">order by</span> Timestamp <span class="kw">desc</span></div>
+  </div>
+</div>
+</div>
+
+<!-- COVERAGE MAP -->
+<div class="sec">
+<div class="sl c">Detection coverage map</div>
+<table class="it">
+  <thead>
+    <tr>
+      <th>Faza</th>
+      <th>Opis</th>
+      <th>MITRE</th>
+      <th>Rule</th>
+      <th>Coverage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>SMB Share + Anonymous Access (LSA registry)</td>
+      <td class="td-c">T1021.002</td>
+      <td class="td-c">-</td>
+      <td class="td-y">Partial</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>PsExec drop do C:\Temp / download z Sysinternals</td>
+      <td class="td-c">T1105 · T1570</td>
+      <td class="td-c">-</td>
+      <td class="td-y">Defender native</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>Network enumeration (net, nltest, nslookup)</td>
+      <td class="td-c">T1018 · T1069.002</td>
+      <td class="td-c">-</td>
+      <td class="td-y">Generic enumeration rule</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>Defense evasion blob on remote hosts</td>
+      <td class="td-c">T1562.001</td>
+      <td class="td-g">RULE-03</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>5.4 / 5.5</td>
+      <td>Scheduled tasks (user + SYSTEM): DefU, UpdateGU, UpdateGU2</td>
+      <td class="td-c">T1053.005</td>
+      <td class="td-g">RULE-01</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>5.6</td>
+      <td>Windows services: DefSvc, UpdateSvc, UpdateSvc2</td>
+      <td class="td-c">T1543.003</td>
+      <td class="td-g">RULE-05</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>5.3 / 5.8</td>
+      <td>WMIC + PS WMI remote process z C:\Temp\ lub share$</td>
+      <td class="td-c">T1047</td>
+      <td class="td-g">RULE-06</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>5.7</td>
+      <td>PowerShell remoting (Invoke-Command / WinRM)</td>
+      <td class="td-c">T1021.006</td>
+      <td class="td-g">Existing PS remoting rule</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>Scheduled task gentlemen_system (SYSTEM privilege escalation)</td>
+      <td class="td-c">T1053.005</td>
+      <td class="td-g">RULE-01</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>Defender exclusion and protection disabled</td>
+      <td class="td-c">T1562.001</td>
+      <td class="td-g">RULE-03</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>VSS deletion + Event Log clearing</td>
+      <td class="td-c">T1490 · T1070.001</td>
+      <td class="td-g">RULE-04</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Encryptor execution (--password plus flags)</td>
+      <td class="td-c">T1486</td>
+      <td class="td-g">RULE-02</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- MITRE -->
+<div class="sec">
+<div class="sl">MITRE ATT&amp;CK mapping</div>
+<div class="mg">
+  <div class="mc2"><div class="mid">T1053.005</div><div class="mname">Scheduled Task/Job</div><div class="mtactic">Persistence · Privilege Escalation - gentlemen_system, DefU, UpdateGU</div></div>
+  <div class="mc2"><div class="mid">T1486</div><div class="mname">Data Encrypted for Impact</div><div class="mtactic">Impact - Curve25519 + XChaCha20 per-file encryption</div></div>
+  <div class="mc2"><div class="mid">T1562.001</div><div class="mname">Disable or Modify Tools</div><div class="mtactic">Defense Evasion - Defender RT monitoring, Firewall, exclusions</div></div>
+  <div class="mc2"><div class="mid">T1490</div><div class="mname">Inhibit System Recovery</div><div class="mtactic">Impact - vssadmin + wmic shadow copy deletion</div></div>
+  <div class="mc2"><div class="mid">T1070.001</div><div class="mname">Clear Windows Event Logs</div><div class="mtactic">Defense Evasion - wevtutil cl System/Application/Security</div></div>
+  <div class="mc2"><div class="mid">T1543.003</div><div class="mname">Create or Modify System Process: Windows Service</div><div class="mtactic">Persistence · Lateral Movement - DefSvc, UpdateSvc, UpdateSvc2</div></div>
+  <div class="mc2"><div class="mid">T1047</div><div class="mname">Windows Management Instrumentation</div><div class="mtactic">Lateral Movement / Execution - wmic + PS Win32_Process</div></div>
+  <div class="mc2"><div class="mid">T1021.006</div><div class="mname">Remote Services: Windows Remote Management</div><div class="mtactic">Lateral Movement - Invoke-Command over WinRM</div></div>
+  <div class="mc2"><div class="mid">T1105</div><div class="mname">Ingress Tool Transfer</div><div class="mtactic">Resource Development - PsExec z live.sysinternals.com</div></div>
+  <div class="mc2"><div class="mid">T1021.002</div><div class="mname">Remote Services: SMB/Windows Admin Shares</div><div class="mtactic">Lateral Movement - hidden share$ used to distribute the payload</div></div>
+</div>
+</div>
+
+<!-- REKOMENDACJE -->
+<div class="sec">
+<div class="sl g">Recommendations</div>
+<p class="pr"><strong>1. Staged rule rollout:</strong> RULE-01 through RULE-04 were deployed first to selected server groups to measure the false-positive rate before rolling out across the estate. RULE-05 (hardcoded service names) can go straight to all hosts; the FP risk is zero.</p>
+<p class="pr"><strong>2. Luki w pokryciu do adresowania:</strong> Phase 1 (anonymous SMB share plus LSA registry) and phase 3 (network enumeration) need additional rules based on <code>DeviceRegistryEvents</code> i <code>DeviceProcessEvents</code> for domain enumeration tooling.</p>
+<p class="pr"><strong>3. Supporting hardening:</strong> Blocking <code>SMB1</code> through Group Policy, disabling anonymous access to network shares, restricting access to <code>C$</code> admin share, monitoring <code>C:\Temp\</code> as the staging location.</p>
+<p class="pr"><strong>4. TI source:</strong> Microsoft Threat Intelligence Blog, 28 May 2026 - <em>The Gentlemen ransomware: Dissecting a self-propagating Go encryptor</em>. Storm-2697 is actively recruiting affiliates through BreachForums, so activity may increase.</p>
+</div>
+
+<!-- REFERENCJE -->
+<div class="sec">
+<div class="sl">References</div>
+<table class="it">
+  <thead><tr><th>Source</th><th>Reference</th></tr></thead>
+  <tbody>
+    <tr><td>Microsoft Threat Intelligence</td><td class="td-c">The Gentlemen ransomware: Dissecting a self-propagating Go encryptor · 28 May 2026</td></tr>
+    <tr><td>MITRE ATT&amp;CK</td><td class="td-c">attack.mitre.org/groups - Storm-2697</td></tr>
+    <tr><td>MITRE ATT&amp;CK</td><td class="td-c">T1053.005, T1486, T1562.001, T1490, T1070.001, T1543.003, T1047</td></tr>
+    <tr><td>KQL Library</td><td class="td-c">kql-library.html - Detection Rules · Advanced Hunting</td></tr>
+  </tbody>
+</table>
+</div>
+
+<footer>
+  <span>// HUNT-001 · The Gentlemen Ransomware · Detection Engineering · Storm-2697 · 17 Cze 2026</span>
+  <span>KQL · Defender XDR · Sentinel · MITRE ATT&CK · Threat-Informed Defense</span>
+</footer>
+
+
+<div class="doc-footer">
+  <span class="label">Document metadata</span>
+    <div class="kvrow"><span class="k">Case ID</span><span class="v">HUNT-001</span></div>
+  <div class="kvrow"><span class="k">Analysis date</span><span class="v">2026-06-17</span></div>
+  <div class="kvrow"><span class="k">Classification</span><span class="v">TLP:CLEAR</span></div>
+  <div class="kvrow"><span class="k">Analysis tooling</span><span class="v">Defender XDR, Microsoft Sentinel</span></div>
+  
+  <div class="fblock">
+    <span class="label">Scope and mandate</span>
+    <p>Development of KQL detection rules for The Gentlemen family (Storm-2697, RaaS, Go encryptor obfuscated with Garble) based on Microsoft Threat Intelligence reporting. Output: 6 rules covering 5 MITRE ATT&amp;CK tactics. Out of scope: first-hand static and dynamic analysis - the encryptor was neither obtained nor detonated in the lab.</p>
+  </div>
+  <div class="fblock">
+    <span class="label">Retention and evidence gaps</span>
+    <p>No first-hand sample and no detonation telemetry - every technical finding comes from a third-party report and was not independently confirmed. The rules were not baselined for false-positive volume in a production environment.</p>
+  </div>
+  <table>
+    <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>1.0</td><td>2026-12-01</td><td>Moved to the shared report template (assets/report.css v1.0)</td></tr>
+    </tbody>
+  </table>
+  <p>Portfolio material from a private DFIR lab. Not a commissioned report and not an opinion issued to any third party. Sensitive data is anonymised and detail that would allow the attack to be reproduced is omitted.</p>
+</div>
+</div>
+<script src="assets/report.js" defer></script>
+</body>
+</html>

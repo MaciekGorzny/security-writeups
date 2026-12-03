@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<title>HUNT-009 - BrokenPipe.exe: Trust Control Bypass w Steam Client Service</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* reguly wlasne tej strony - reszta pochodzi z assets/report.css */
+.notice.red .label { color:var(--red);border-color:var(--red-border); }
+</style>
+<script>/* motyw przed pierwszym malowaniem - bez mignięcia */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+
+<div class="tlp-bar clear">TLP:CLEAR - DFIR LAB, UŻYTEK PORTFOLIO - WERSJA DEFENSYWNA, BEZ SZCZEGÓŁÓW EKSPLOATACJI</div>
+<div class="wrap">
+
+  <div class="doc-id">HUNT-009 · DFIR LAB, WINDOWS 11 · 2026-09-16 · NARZĘDZIE ZEWNĘTRZNE, ŹRÓDŁO: GITHUB</div>
+  <h1>Broken<em>Pipe.exe</em> - Trust Control Bypass w Steam Client Service</h1>
+  <p class="dek">Analiza dynamiczna publicznie dostępnego narzędzia PoC, które doprowadza do eskalacji uprawnień z poziomu zwykłego użytkownika do NT AUTHORITY\SYSTEM przez nadużycie kanału IPC usługi Steam Client Service. Mechanizm eksploatacji celowo nieopisany na poziomie odtwarzalnym.</p>
+
+  <div class="byline">
+    <span>Host: <b>DESKTOP-4JEER86</b></span>
+    <span>Windows 11</span>
+    <span>Integrity: <b>Medium → System</b></span>
+    <span>Cel: <b>steamservice.exe (SYSTEM)</b></span>
+    <span>Źródło próbki: <b>github.com/KillaBoi/BrokenPipe</b></span>
+  </div>
+
+  <div class="exec-summary">
+    <div class="label">Streszczenie kierownicze</div>
+    <p>BrokenPipe.exe, uruchomiony jako zwykły zalogowany użytkownik (Medium Integrity, bez UAC, bez wcześniejszego dostępu administracyjnego), doprowadził w laboratorium do pełnej eskalacji uprawnień do NT AUTHORITY\SYSTEM w niecałe 30 sekund. Wektorem jest legalny, lokalny kanał IPC usługi <strong>Steam Client Service</strong> (<code>steamservice.exe</code>, firma trzecia - Valve, działa stale jako SYSTEM na maszynach z zainstalowanym klientem Steam). Usługa przyjmuje pewien wariant manifestu instalacyjnego bez pełnej weryfikacji jego pochodzenia, co pozwala uruchomić dowolny binarny komponent operatora jako SYSTEM.</p>
+    <p>Ten dokument opisuje efekt i sposób wykrycia ataku. <strong>Świadomie pomija dokładny mechanizm bypassu</strong> (strukturę ramek protokołu IPC, wartości selektorów metod, offsety) - te szczegóły stanowiłyby gotową instrukcję odtworzenia ataku na realnych, produkcyjnych instalacjach Steama, a status łatki po stronie Valve nie jest potwierdzony.</p>
+  </div>
+
+  <div class="notice red">
+    <span class="label">Pochodzenie próbki - do wyjaśnienia</span>
+    <p>Plik pochodzi z publicznego repozytorium <code>github.com/KillaBoi/BrokenPipe</code>. Dołączony do próbki ekran powitalny zawiera nietypowe jak na zgłoszenie bug bounty elementy - podziękowania dla konkretnych pseudonimów, prywatne odniesienia niezwiązane z treścią techniczną. Sam artefakt binarny deklaruje w README, że jest "wizualną kontynuacją" wcześniejszego zgłoszenia do HackerOne o nazwie <code>identity-sentinel</code> - to jednak deklaracja własna narzędzia, niezweryfikowana zewnętrznie. Przed jakąkolwiek dalszą dystrybucją lub publikacją pełnych szczegółów technicznych warto: (1) potwierdzić, czy podatność została faktycznie zgłoszona Valve i czy ma przydzielony status, (2) nie uruchamiać kolejnych, nieznanych binarek z tego samego źródła poza izolowanym labem.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">01</span> Klasa podatności</h2>
+    <p>Steam Client Service wystawia lokalny interfejs IPC do zarządzania "install scripts" gier - mechanizm, którym normalnie posługuje się sam klient Steam do instalowania i weryfikowania gier. Interfejs ten obsługuje więcej niż jeden format manifestu opisującego taki skrypt. Jeden z formatów wymaga poprawnego podpisu kryptograficznego (potwierdzone: usługa odwołuje się do biblioteki OpenSSL przy jego przetwarzaniu). Drugi - przeznaczony najprawdopodobniej do wewnętrznych/testowych scenariuszy Valve - nie wymaga takiego podpisu, a usługa nie wymusza wystarczająco silnej kontroli tego, z jakiej lokalizacji na dysku taki manifest pochodzi.</p>
+    <p>Efekt: proces działający z uprawnieniami zwykłego użytkownika może skłonić usługę SYSTEM do uruchomienia własnego pliku wykonywalnego, umieszczonego w katalogu w pełni zapisywalnym przez tego użytkownika (poza domyślną lokalizacją instalacyjną Steama).</p>
+    <div class="notice amber">
+      <span class="label">Klasyfikacja</span>
+      <p>Trust control bypass w usłudze firmy trzeciej działającej jako SYSTEM - nie luka pamięciowa, nie przepełnienie bufora. Rdzeniem problemu jest brak powiązania odebranego żądania z legalnym, zainstalowanym przez Steama katalogiem gry.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">02</span> Łańcuch ataku (wysoki poziom)</h2>
+
+    <div class="step">
+      <div class="num">01</div>
+      <div>
+        <h3>Wykonanie początkowe i rekonesans</h3>
+        <p>Użytkownik uruchamia BrokenPipe.exe z Pulpitu. Narzędzie rozpakowuje własny pakiet do katalogu tymczasowego i sprawdza członkostwo w grupach (<code>whoami /groups</code>) - potwierdzenie, że start następuje z niskich uprawnień.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">02</div>
+      <div>
+        <h3>Przygotowanie wariantów manifestu testowego</h3>
+        <p>Narzędzie przygotowuje kilka wariantów manifestu instalacyjnego w oddzielnych podkatalogach - w tym baseline z poprawnym podpisem (kontrola pozytywna) i warianty bez wymaganego podpisu, umieszczone w lokalizacji zapisywalnej przez zwykłego użytkownika.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">03</div>
+      <div>
+        <h3>Sondowanie usługi (kontrola negatywna i pozytywna)</h3>
+        <p>Usługa Steam Client Service (już działająca jako SYSTEM) zostaje skłoniona do odczytania najpierw manifestu z celowo uszkodzonym podpisem, a chwilę potem oryginału z poprawnym podpisem - potwierdzenie, że ścieżka weryfikacji kryptograficznej faktycznie działa dla standardowego formatu.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">04</div>
+      <div>
+        <h3>Obejście kontroli zaufania <span class="tag">kluczowe</span></h3>
+        <p>Usłudze przedkładany jest alternatywny wariant manifestu, nie wymagający podpisu. Usługa akceptuje go mimo że leży w katalogu w pełni zapisywalnym przez niezuprzywilejowanego użytkownika.</p>
+        <div class="evidence">steamservice.exe (SYSTEM) ReadFile <span class="val">[wariant manifestu bez wymaganego podpisu]</span> z katalogu zapisywalnego przez użytkownika - brak błędu weryfikacji</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">05</div>
+      <div>
+        <h3>Wykonanie komponentu operatora jako NT AUTHORITY\SYSTEM <span class="tag">kluczowe</span></h3>
+        <p>Krótko po odczycie manifestu usługa uruchamia wskazany w nim plik wykonywalny jako własny proces potomny - z pełnymi uprawnieniami SYSTEM. Parametry startowe przekazane w manifeście są honorowane przez usługę.</p>
+        <div class="evidence">steamservice.exe -&gt; CreateProcess <span class="val">[komponent operatora]</span> (User: NT AUTHORITY\SYSTEM, IntegrityLevel: System)</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">06</div>
+      <div>
+        <h3>Materializacja interaktywnej powłoki SYSTEM</h3>
+        <p>Komponent operatora otwiera konsolę i uruchamia <code>cmd.exe</code> na tej samej, widocznej sesji, na której pracuje zalogowany użytkownik. Efekt: pełnoprawne, interaktywne okno wiersza poleceń jako SYSTEM, potwierdzone przez <code>whoami</code> wykonane z wnętrza powłoki.</p>
+        <div class="evidence">launcher (SYSTEM) -&gt; conhost.exe -&gt; cmd.exe /D /Q (winsta0\default, sesja użytkownika) -&gt; whoami</div>
+      </div>
+    </div>
+
+    <div class="notice">
+      <span class="label">Co celowo pominięto</span>
+      <p>Struktura ramek protokołu IPC (prefiksy długości, selektory metod, wartości walidacyjne), dokładna nazwa i offset zmodyfikowanego bajtu w kontroli negatywnej oraz pełna treść skryptów budujących te ramki. Te elementy stanowią bezpośrednią instrukcję odtworzenia ataku i nie są potrzebne do detekcji czy oceny ryzyka.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">03</span> Oś czasu</h2>
+    <div class="timeline">
+      <div class="tl-item steel"><span class="tl-t">06:00:55 UTC</span><p>BrokenPipe.exe uruchomiony jako zwykły użytkownik, Medium Integrity.</p></div>
+      <div class="tl-item steel"><span class="tl-t">+3 s</span><p>Rozpakowanie własnego pakietu, rekonesans grup użytkownika.</p></div>
+      <div class="tl-item steel"><span class="tl-t">+6 s</span><p>Przygotowanie wariantów manifestu instalacyjnego.</p></div>
+      <div class="tl-item amber"><span class="tl-t">06:01:16 - 06:01:20 UTC</span><p>Kontrola negatywna i pozytywna weryfikacji podpisu wobec usługi.</p></div>
+      <div class="tl-item red"><span class="tl-t">06:01:24.088 UTC</span><p>Manifest bez wymaganego podpisu zaakceptowany przez usługę z lokalizacji zapisywalnej przez użytkownika.</p></div>
+      <div class="tl-item red"><span class="tl-t">06:01:24.198 UTC</span><p>Komponent operatora uruchomiony jako SYSTEM przez usługę.</p></div>
+      <div class="tl-item red"><span class="tl-t">06:01:24.5 UTC</span><p>Interaktywna powłoka SYSTEM rozwinięta na widocznym pulpicie sesji użytkownika.</p></div>
+      <div class="tl-item steel"><span class="tl-t">06:01:46 UTC</span><p>Tożsamość SYSTEM potwierdzona z wnętrza powłoki (whoami).</p></div>
+    </div>
+    <p>Od uruchomienia narzędzia do potwierdzonego dostępu SYSTEM: ok. 29 sekund.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">04</span> Pokrycie telemetryczne</h2>
+    <table>
+      <tr><th>Artefakt</th><th>Sysmon</th><th>Procmon</th></tr>
+      <tr><td class="strong">Odczyt manifestu bez wymaganego podpisu</td><td class="bad">brak</td><td class="ok">ReadFile</td></tr>
+      <tr><td class="strong">Uruchomienie komponentu jako SYSTEM przez usługę</td><td class="ok">Process Create (EID 1)</td><td class="ok">CreateProcess</td></tr>
+      <tr><td class="strong">Aktywność IPC w oknie eskalacji</td><td class="bad">brak - poza pokryciem reguł named_pipe/RegistryEvent</td><td class="ok">pełne</td></tr>
+    </table>
+    <div class="notice amber">
+      <span class="label">Uwaga</span>
+      <p>W oknie bezpośrednio poprzedzającym eskalację Sysmon nie zarejestrował żadnego zdarzenia związanego z IPC - technika działa poniżej pokrycia domyślnych reguł <code>named_pipe</code>/<code>RegistryEvent</code>. Procmon (ETW) pozostaje jedynym źródłem, które uchwyciło pełną sekwencję. Jedyny sygnał produkcyjnie widoczny w Sysmonie to samo utworzenie procesu potomnego SYSTEM (EID 1) - i to jest właściwy punkt zaczepienia dla detekcji.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">05</span> Mapowanie ATT&amp;CK</h2>
+    <table>
+      <tr><th>Technika</th><th>ID</th><th>Dowód</th></tr>
+      <tr>
+        <td>Exploitation for Privilege Escalation</td>
+        <td class="mono">T1068</td>
+        <td>Komponent operatora uruchomiony przez steamservice.exe jako proces potomny z User: NT AUTHORITY\SYSTEM, IntegrityLevel: System - eskalacja z Medium do System bez UAC.</td>
+      </tr>
+      <tr>
+        <td>Subvert Trust Controls</td>
+        <td class="mono">T1553</td>
+        <td>Manifest bez wymaganego podpisu PKCS#7/RSA zaakceptowany przez usługę, mimo braku weryfikacji analogicznej do ścieżki standardowej.</td>
+      </tr>
+      <tr>
+        <td>Command and Scripting Interpreter: Windows Command Shell</td>
+        <td class="mono">T1059.003</td>
+        <td>cmd.exe uruchomiony jako SYSTEM na widocznym pulpicie sesji użytkownika, interaktywny.</td>
+      </tr>
+      <tr>
+        <td>Command and Scripting Interpreter: PowerShell</td>
+        <td class="mono">T1059.001</td>
+        <td>Kilka procesów powershell.exe użytych do bootstrapu i przygotowania pakietu testowego.</td>
+      </tr>
+      <tr>
+        <td>Permission Groups Discovery: Local Groups</td>
+        <td class="mono">T1069.001</td>
+        <td>whoami /groups wywołane przed i po eskalacji - weryfikacja startowych i końcowych uprawnień.</td>
+      </tr>
+      <tr>
+        <td>Indicator Removal: Timestomp</td>
+        <td class="mono">T1070.006</td>
+        <td>Znacznik czasu kompilacji BrokenPipe.exe ustawiony na datę w przyszłości (fizycznie niemożliwą) - potwierdzone bezpośrednio przez odczyt metadanych PE.</td>
+      </tr>
+    </table>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">06</span> Wskaźniki</h2>
+    <div class="ioc-row"><div class="type">SHA-256 (BrokenPipe.exe)</div><div class="val">AB2DA9365021F79756EB464341D2F99128B8F23FB0DB2AB3F8CEFB171D88F100</div></div>
+    <div class="ioc-row"><div class="type">SHA-256 (komponent operatora)</div><div class="val">DF0CAFD4B99BFBB4C3DCA44CF198B2E78E54B50FFA389AC21BC0B5D53AFA8EE8</div></div>
+    <div class="ioc-row"><div class="type">SHA-256 (PowerShell bootstrap)</div><div class="val">8BB6FA8C283B4D92120B1EF249A9B311B0F804D4CABBE9981159976C8BE76A5E</div></div>
+    <div class="ioc-row"><div class="type">Proces docelowy</div><div class="val">steamservice.exe (Valve Steam Client Service)</div></div>
+    <div class="ioc-row"><div class="type">Wzorzec ścieżki</div><div class="val">Komponent potomny SYSTEM uruchamiany z lokalizacji poza domyślnym katalogiem instalacji Steama</div></div>
+    <div class="notice amber">
+      <span class="label">Zakres IOC</span>
+      <p>Hashe są trywialne do zmiany przy przekompilowaniu. Trwały sygnał behawioralny: dowolny proces potomny <code>steamservice.exe</code> działający jako SYSTEM, którego plik wykonywalny leży poza katalogiem instalacyjnym Steama i/lub nie jest podpisany przez Valve.</p>
+    </div>
+    <div class="notice green">
+      <span class="label">Status detekcji</span>
+      <p>Microsoft Defender wykrywa sygnaturowo tę konkretną, znaną publicznie próbkę BrokenPipe.exe. To pokrycie na poziomie pliku, nie na poziomie mechanizmu - nie zamyka luki w samej usłudze Steam Client Service i nie obejmuje przekompilowanego wariantu z inną sumą kontrolną (patrz KQL-3, oznaczone jako fallback z tego właśnie powodu). Reguły behawioralne KQL-1/KQL-2 pozostają jedyną warstwą odporną na taką zmianę.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">07</span> Detekcja</h2>
+    <p>Reguła oparta wyłącznie na artefaktach widocznych w produkcyjnej telemetrii (Sysmon EID 1 / Defender XDR DeviceProcessEvents), bez potrzeby znajomości wewnętrznego protokołu IPC usługi.</p>
+
+    <table>
+      <tr><th>Reguła</th><th>Źródło</th><th>Confidence</th><th>Etap</th></tr>
+      <tr>
+        <td class="strong">KQL-1</td>
+        <td>Sentinel / Sysmon EID 1</td>
+        <td><span class="tag-pill high">wysoka</span></td>
+        <td>Proces potomny steamservice.exe niepodpisany przez Valve lub poza katalogiem instalacyjnym - behawioralne</td>
+      </tr>
+      <tr>
+        <td class="strong">KQL-2</td>
+        <td>Defender XDR</td>
+        <td><span class="tag-pill med">średnia</span></td>
+        <td>Proces potomny steamservice.exe z linią poleceń zawierającą flagi trybu interaktywnego</td>
+      </tr>
+      <tr>
+        <td class="strong">KQL-3</td>
+        <td>Sentinel / Sysmon</td>
+        <td><span class="tag-pill low">niska (fallback)</span></td>
+        <td>SHA-256 znanych próbek - hunt only, trywialne do obejścia rekompilacją</td>
+      </tr>
+    </table>
+
+    <div class="kql-block">
+      <div class="kql-head"><strong>KQL-1 · Nieoczekiwany proces potomny steamservice.exe</strong><span class="kql-meta">Sentinel / Sysmon EID 1 · behawioralne</span></div>
+      <pre class="code"><span class="c">// steamservice.exe uruchamia proces potomny spoza katalogu instalacji Steama
+// lub niepodpisany przez Valve. Legalne install scripts uruchamiają binarki
+// z wnętrza katalogu gry pod Steam\steamapps\common.</span>
+Event
+| where Source == "Microsoft-Windows-Sysmon" and EventID == 1
+| extend ParentImage = extract(@"ParentImage: ([^\r\n]+)", 1, RenderedDescription)
+| extend Image = extract(@"Image: ([^\r\n]+)", 1, RenderedDescription)
+| extend IntegrityLevel = extract(@"IntegrityLevel: ([^\r\n]+)", 1, RenderedDescription)
+| where ParentImage endswith_cs @"\steamservice.exe"
+| where IntegrityLevel =~ "System"
+| where Image <span class="hl">!contains</span> @"\Steam\steamapps\common\"
+    and Image <span class="hl">!contains</span> @"\Steam\bin\"
+| project TimeGenerated, Computer, ParentImage, Image, IntegrityLevel</pre>
+    </div>
+
+    <div class="kql-block">
+      <div class="kql-head"><strong>KQL-2 · Podpis wydawcy procesu potomnego</strong><span class="kql-meta">Defender XDR</span></div>
+      <pre class="code"><span class="c">// Uzupełnienie KQL-1 o weryfikację podpisu - proces potomny
+// steamservice.exe działający jako SYSTEM, niepodpisany przez Valve Corporation</span>
+DeviceProcessEvents
+| where InitiatingProcessFileName =~ "steamservice.exe"
+| where AccountName =~ "system"
+| where InitiatingProcessSignerType != "OSPlatformSigner"
+| where FileSignatureStatus != "Valid" or SignerType != "CompanySigner"
+    or Signer <span class="hl">!contains</span> "Valve"
+| project Timestamp, DeviceName, InitiatingProcessFileName,
+    FileName, FolderPath, SHA256, Signer</pre>
+    </div>
+
+    <div class="kql-block">
+      <div class="kql-head"><strong>KQL-3 · Sygnaturowy fallback</strong><span class="kql-meta">Defender XDR · hunt only</span></div>
+      <pre class="code"><span class="c">// Wyłącznie sygnaturowe - trivial evasion przez rebuild
+// Threat hunting po incydencie, nie reguła alertowania produkcyjnego</span>
+DeviceProcessEvents
+| where SHA256 in~ (
+    "AB2DA9365021F79756EB464341D2F99128B8F23FB0DB2AB3F8CEFB171D88F100",
+    "DF0CAFD4B99BFBB4C3DCA44CF198B2E78E54B50FFA389AC21BC0B5D53AFA8EE8"
+  )
+| project Timestamp, DeviceName, AccountName,
+    ProcessCommandLine, InitiatingProcessFileName, SHA256</pre>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section>
+    <h2><span class="n">08</span> Otwarte wątki</h2>
+    <ul>
+      <li>Status zgłoszenia podatności po stronie Valve nieznany - deklaracja "already confirmed identity-sentinel PoC" pochodzi wyłącznie z własnej dokumentacji narzędzia, brak zewnętrznego potwierdzenia (CVE, advisory). Wykrywanie próbki przez Defendera nie jest tożsame z załataniem luki w steamservice.exe.</li>
+      <li>Prawdziwość i intencje autora repozytorium (github.com/KillaBoi/BrokenPipe) nie zostały zweryfikowane poza analizą samego artefaktu binarnego.</li>
+      <li>Żadna z reguł KQL nie została uruchomiona na realnym silniku Sentinel/Log Analytics - wymagany test wolumenu false-positive przed wdrożeniem produkcyjnym.</li>
+      <li>Zaobserwowane w labie zachowanie (brak persystencji, samo-czyszczenie artefaktów) dotyczy tego konkretnego, ograniczonego wariantu narzędzia - nic nie gwarantuje, że każda kompilacja tego samego mechanizmu zachowa te same ograniczenia.</li>
+    </ul>
+  </section>
+
+  <div class="footer">
+    HUNT-009 · 2026-09-16 · telemetria: Sysmon + Procmon · próbka: github.com/KillaBoi/BrokenPipe (pochodzenie niezweryfikowane) · szczegóły mechanizmu eksploatacji celowo pominięte
+  </div>
+
+
+<div class="doc-footer">
+  <span class="label">Metryka dokumentu</span>
+    <div class="kvrow"><span class="k">Identyfikator sprawy</span><span class="v">HUNT-009</span></div>
+  <div class="kvrow"><span class="k">Data analizy</span><span class="v">2026-09-16</span></div>
+  <div class="kvrow"><span class="k">Klasyfikacja</span><span class="v">TLP:CLEAR</span></div>
+  <div class="kvrow"><span class="k">Próbki w materiale dowodowym</span><span class="v">3 &times; SHA-256</span></div>
+  <div class="kvrow"><span class="k">Narzędzia analityczne</span><span class="v">Sysmon, Procmon, Defender XDR, Microsoft Sentinel</span></div>
+  
+  <div class="fblock">
+    <span class="label">Zakres i mandat badania</span>
+    <p>Analiza dynamiczna publicznie dostępnego narzędzia PoC prowadzącego do eskalacji uprawnień ze zwykłego użytkownika do <code>NT AUTHORITY\SYSTEM</code> przez nadużycie kanału IPC usługi Steam Client Service. Materiał: 3 próbki (SHA-256), telemetria Sysmon, Procmon, Defender XDR, Microsoft Sentinel. Mechanizm eksploatacji świadomie pominięty na poziomie pozwalającym go odtworzyć.</p>
+  </div>
+  <div class="fblock">
+    <span class="label">Retencja i luki dowodowe</span>
+    <p>Status zgłoszenia podatności po stronie Valve nieznany - brak CVE i advisory; deklaracja autora narzędzia o wcześniejszym potwierdzeniu pochodzi wyłącznie z jego własnej dokumentacji. Tożsamość i intencje autora repozytorium nie były weryfikowane poza analizą samego artefaktu binarnego. Wykrycie próbki przez Defendera nie jest równoznaczne z załataniem luki w <code>steamservice.exe</code>. Żadna z reguł KQL nie została uruchomiona na realnym silniku Sentinel / Log Analytics - przed wdrożeniem wymagany test wolumenu false positive. Obserwacje o braku persystencji i samoczyszczeniu artefaktów dotyczą wyłącznie przebiegu labowego.</p>
+  </div>
+  <table>
+    <thead><tr><th>Wersja</th><th>Data</th><th>Zmiana</th></tr></thead>
+    <tbody>
+      <tr><td>1.0</td><td>2026-12-01</td><td>Przeniesienie na wspólny szablon raportu (assets/report.css v1.0)</td></tr>
+    </tbody>
+  </table>
+  <p>Materiał portfolio z własnego labu DFIR. Nie stanowi raportu wykonanego na zlecenie ani opinii dla podmiotu trzeciego.
+  Dane wrażliwe zanonimizowane, szczegóły pozwalające odtworzyć atak pominięte.</p>
+</div>
+</div>
+
+<script src="assets/report.js" defer></script>
+</body>
+</html>

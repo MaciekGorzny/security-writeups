@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUNT-003 - RoguePlanet · CVE-2026-50656 · Threat-Informed Detection Engineering</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* reguly wlasne tej strony - reszta pochodzi z assets/report.css */
+.stage-body .hl-g { color:var(--green);font-weight:700; }
+</style>
+<script>/* motyw przed pierwszym malowaniem - bez mignięcia */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+<div class="tlp-bar clear">TLP:CLEAR &middot; DFIR LAB &middot; PORTFOLIO MATERIAL</div>
+<div class="wrap">
+
+<nav class="nav">
+  <a href="index.html">← Portfolio</a>
+  <span>/</span>
+  <a href="kql-library.html">KQL Library</a>
+  <span>/</span>
+  <span style="color:var(--cyan)">HUNT-003</span>
+</nav>
+
+<div class="eyebrow">Detection Engineering · Threat-Informed Defense · Local Privilege Escalation</div>
+<h1>RoguePlanet -<br><span>Threat-Informed Detection Engineering</span><br>CVE-2026-50656 · Microsoft Defender LPE · Czerwiec 2026</h1>
+
+<div class="meta">
+  <div class="mc"><div class="ml">ID</div><div class="mv a">HUNT-003</div></div>
+  <div class="mc"><div class="ml">Date</div><div class="mv">30 Cze 2026</div></div>
+  <div class="mc"><div class="ml">Type</div><div class="mv c">Detection Engineering</div></div>
+  <div class="mc"><div class="ml">TI source</div><div class="mv">Microsoft MSRC / NVD / Nightmare Eclipse PoC</div></div>
+  <div class="mc"><div class="ml">CVE</div><div class="mv r">CVE-2026-50656</div></div>
+  <div class="mc"><div class="ml">Alias</div><div class="mv r">RoguePlanet</div></div>
+  <div class="mc"><div class="ml">CVSS 3.1</div><div class="mv o">7.8 High</div></div>
+  <div class="mc"><div class="ml">CWE</div><div class="mv y">CWE-59</div></div>
+  <div class="mc"><div class="ml">KQL rules</div><div class="mv g">5</div></div>
+  <div class="mc"><div class="ml">Patch status</div><div class="mv r">Brak (w trakcie)</div></div>
+  <div class="mc"><div class="ml">Status</div><div class="mv g">Deployed ✓</div></div>
+</div>
+
+<div class="exec-summary">
+  <div class="label">Executive summary</div>
+  <p>Microsoft MSRC and a public PoC from the researcher Nightmare Eclipse (16 June 2026) describe <strong>CVE-2026-50656</strong> - an elevation-of-privilege flaw in Microsoft Defender known as <strong>RoguePlanet</strong> (CWE-59, CVSS 3.1 7.8 High).</p>
+  <p>We produced <strong>5 KQL rules</strong> deployed proactively, before the vendor shipped a patch.</p>
+  <p>This is not a production incident report: the exploit was not run in the lab, and the observability of the rules rests on the vulnerability description and the public PoC, not on first-hand telemetry.</p>
+</div>
+
+<div class="notice grey">
+  <div class="notice-icon">ℹ️</div>
+  <div class="notice-body"><strong>Methodology</strong><br>
+  Analysis of the advisory and available TI sources → identification of behavioural artefacts observable despite the absence of a deterministic PoC → prioritisation of signals that survive the race condition, meaning signals that do not depend on whether a given exploitation attempt succeeded → KQL rule construction → identification of blind spots → lab verification.</div>
+</div>
+
+<div class="notice red">
+  <div class="notice-icon">⚠️</div>
+  <div class="notice-body"><strong>Key observation: no engine patch at the time of writing</strong><br>
+  Microsoft confirmed the vulnerability but did not name the Malware Protection Engine version in which it will be fixed. Running the latest Defender intelligence package <strong>nie oznacza automatycznie remediacji</strong> - engine and platform updates follow a different release cycle from the daily signatures. Until a patch ships, the priority remains behavioural detection and limiting the blast radius.</div>
+</div>
+
+<div class="notice grey">
+  <div class="notice-icon">🧪</div>
+  <div class="notice-body"><strong>Notatka z lab</strong><br>
+  The public PoC was tested in our lab roughly two weeks before this write-up, and even then the exploit did not behave consistently. That matches the nature of the flaw: the PoC author describes it as a race condition whose success varies with the specific machine and system state. Exploit reliability in real production environments - diverse in drivers, third-party software and system load - remains a source of uncertainty, so the detection targets signals that hold regardless of whether a given attempt succeeded.</div>
+</div>
+
+<!-- KONTEKST ZAGROŻENIA -->
+<div class="sec">
+<div class="sl">Threat context</div>
+<p class="pr">CVE-2026-50656 to luka elevation-of-privilege w <strong>Microsoft Malware Protection Engine</strong> - komponencie silnika Microsoft Defender, publicznie nazwana <strong>RoguePlanet</strong>. Published by Microsoft on 16 June 2026 and classified as <code>CWE-59 - Improper Link Resolution Before File Access (Link Following)</code>.</p>
+<p class="pr">CVSS 3.1 base score <strong>7.8 High</strong> (local vector, low complexity, low privileges required, no user interaction). NVD rates attack complexity higher (7.0, high complexity); the discrepancy follows from the probabilistic nature of the flaw, discussed below. CISA-ADP classifies exploitation as "public proof-of-concept", with no confirmed active exploitation at the time the advisory was published.</p>
+<p class="pr"><strong>Autor i kontekst:</strong> a researcher using the handle Nightmare Eclipse (also Chaotic Eclipse) has been publishing a series of zero-days for Microsoft products since March 2026, apparently in response to a dispute with the company over the disclosure process. RoguePlanet is this author's fourth flaw after BlueHammer (CVE-2026-33825), RedSun (CVE-2026-41091) and UnDefend (CVE-2026-45498); some were exploited in the wild before a patch existed. The pattern matters operationally: <strong>we treat security components, the Defender engine included, as a potential target rather than purely as a line of defence.</strong></p>
+</div>
+
+<!-- MECHANIZM ATAKU -->
+<div class="sec">
+<div class="sl">Mechanizm ataku</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num">PREREQ</span>
+    <span class="stage-title">Wymagany foothold + montowanie obrazu ISO/VHD</span>
+    <span class="stage-mitre">T1204 (kontekst)</span>
+  </div>
+  <div class="stage-body">
+    The flaw requires the attacker to already hold low-privileged access on the host (phishing, a dropper, stolen credentials). The public PoC needs an ISO/VHD image mounted as a standard user as a preparatory step. The author notes that this step fails on Windows Server because standard users cannot mount images - but that is a limitation of the PoC, not resilience of the platform: in the author's view all Windows Server versions remain theoretically vulnerable and the exploit would only need that stage redesigned.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num o">RACE</span>
+    <span class="stage-title">TOCTOU race condition w logice link-resolution silnika</span>
+    <span class="stage-mitre">T1068 · CWE-59</span>
+  </div>
+  <div class="stage-body">
+    The heart of the vulnerability: the Malware Protection Engine performs a privileged file operation without a race-safe check of whether the path has been redirected (for example through a reparse point or junction) between the moment of validation and the moment of use - time-of-check to time-of-use. Exploitation is <strong>probabilistyczna</strong> - it depends on hitting a narrow time window, which explains the variable success rate seen both by the PoC author and in our own lab tests. The flaw originally allowed a remote vector through crafted .vhd(x) files on SMB shares; Microsoft's May 2026 hardening closed that vector, limiting the current public exploit to local privilege escalation.
+  </div>
+</div>
+
+<div class="stage">
+  <div class="stage-header">
+    <span class="stage-num r">IMPACT</span>
+    <span class="stage-title">Spawning a SYSTEM shell</span>
+    <span class="stage-mitre">T1059 · T1211</span>
+  </div>
+  <div class="stage-body">
+    When the race window is hit, the Defender engine - running with high privileges - becomes the parent of a new shell process running as SYSTEM. Important for detection modelling: the exploit works <strong>regardless of the state of real-time protection</strong> in Defender, so disabling or enabling the agent is neither a workaround nor a mitigation.
+  </div>
+</div>
+
+</div>
+
+<!-- REGUŁY DETEKCYJNE -->
+<div class="sec">
+<div class="sl g">KQL detection rules</div>
+
+<!-- REGUŁA 1 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-01</span>
+    <span class="rule-title">[Privilege Escalation / Defense Evasion - T1068 · T1211] MsMpEng.exe as the parent of a shell</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      The strongest signal in the whole set. <code>MsMpEng.exe</code> should never spawn an interactive shell under normal operating conditions - the mere existence of that parent-child relationship is highly anomalous, <strong>whatever account the child process runs under</strong>. Filtering on <code>AccountName</code> was deliberately left out: a hard condition on SYSTEM would narrow the field of view for no real gain and could miss cases where the race produces a child process mid-transition, before the token fully reaches SYSTEM.
+    </div>
+    <span class="badge r">High confidence</span>
+    <span class="badge c">T1068 · T1211</span>
+<div class="code-block"><span class="cm">// RULE-01: RoguePlanet (CVE-2026-50656) - MsMpEng spawning a shell</span>
+<span class="cm">// Rationale: MsMpEng.exe never legitimately spawns interactive shells,</span>
+<span class="cm">// regardless of the resulting process's account context. AccountName is</span>
+<span class="cm">// intentionally NOT used as a filter - only retained in output for triage -</span>
+<span class="cm">// since the parent-process relationship alone is the strong signal here.</span>
+DeviceProcessEvents
+| <span class="kw">where</span> InitiatingProcessFileName =~ <span class="str">"MsMpEng.exe"</span>
+| <span class="kw">where</span> FileName <span class="fn">has_any</span> (<span class="str">"cmd.exe"</span>, <span class="str">"powershell.exe"</span>, <span class="str">"pwsh.exe"</span>,
+                       <span class="str">"conhost.exe"</span>, <span class="str">"cscript.exe"</span>, <span class="str">"wscript.exe"</span>)
+| <span class="kw">project</span> Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessId,
+          FileName, ProcessCommandLine, AccountName, InitiatingProcessAccountName
+<span class="cm">// FP considerations: practically none in baseline telemetry - high-confidence</span>
+<span class="cm">// rule regardless of AccountName value. Can be deployed fleet-wide without staged rollout.</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 2 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-02</span>
+    <span class="rule-title">[Preparation - T1204] ISO/VHD image mounting loop (CLI)</span>
+    <span class="rule-mitre">DeviceProcessEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      The public PoC mounts an image as a low-privileged user as the preparatory step before triggering the race. The rule covers three CLI paths: PowerShell (<code>Mount-DiskImage</code>), <code>mountvol</code> and <code>diskpart</code> (<code>select vdisk file</code> / <code>attach vdisk</code>) - diskpart is the obvious alternative that any reasonably experienced attacker would consider when automating a loop of attempts. The signal on its own is weak and contextual, since legitimate ISO mounting is common, so the threshold requires several attempts in a short period; it is useful mainly as an input to the correlation in RULE-03.
+    </div>
+    <span class="badge o">Medium confidence (contextual)</span>
+    <span class="badge c">T1204</span>
+<div class="code-block"><span class="cm">// RULE-02: RoguePlanet precursor - local image mount loop (CLI paths)</span>
+<span class="cm">// Rationale: covers PowerShell, mountvol, and diskpart as primary CLI mounting</span>
+<span class="cm">// paths used to stage the exploit prerequisite. Explorer-driven double-click</span>
+<span class="cm">// mounts are NOT captured here - see RULE-02B.</span>
+DeviceProcessEvents
+| <span class="kw">where</span> FileName <span class="fn">in~</span> (<span class="str">"powershell.exe"</span>, <span class="str">"pwsh.exe"</span>, <span class="str">"cmd.exe"</span>, <span class="str">"diskpart.exe"</span>)
+| <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (
+    <span class="str">"Mount-DiskImage"</span>, <span class="str">"mountvol"</span>, <span class="str">"-ImagePath"</span>,
+    <span class="str">"select vdisk file"</span>, <span class="str">"attach vdisk"</span>
+  )
+| <span class="kw">summarize</span> <span class="hl">MountAttempts</span> = <span class="fn">count</span>(), <span class="hl">FirstSeen</span> = <span class="fn">min</span>(Timestamp), <span class="hl">LastSeen</span> = <span class="fn">max</span>(Timestamp)
+    <span class="kw">by</span> DeviceName, AccountName = InitiatingProcessAccountName
+| <span class="kw">where</span> MountAttempts &gt;= <span class="num">5</span>
+<span class="cm">// FP considerations: software deployment teams, ISO-based imaging workflows,</span>
+<span class="cm">// sysadmin use of diskpart for unrelated disk management - expect baseline noise,</span>
+<span class="cm">// tune threshold per environment, recommend allowlisting known deployment accounts.</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 2B -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-02B</span>
+    <span class="rule-title">[Preparation - T1204] Mounting an image through Explorer (double-click)</span>
+    <span class="rule-mitre">DeviceFileEvents</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      RULE-02 blind spot: double-clicking a file <code>.iso</code> in Explorer mounts the image through the internal shell32/virtdisk mechanism, <strong>without generating a separate command line</strong> - so none of the RULE-02 conditions will catch it. The rule covers that variant two ways: (A) correlation on <code>explorer.exe</code> as the initiating process together with file artefacts - available immediately, but weak and noisy; (B) eventually, the operational log <code>Microsoft-Windows-VHDMP-Operational</code> which gives a direct signal for the actual attach/mount event - this needs to be pulled in through AMA and is not collected by default in our environment. Added deliberately to cover a different PoC exploiting the same flaw through another launch vector.
+    </div>
+    <span class="badge y">Low confidence (Option A) / Medium (Option B)</span>
+    <span class="badge c">T1204</span>
+<div class="code-block"><span class="cm">// RULE-02B: Explorer-driven (double-click) ISO/VHD mount</span>
+<span class="cm">// Rationale: explorer.exe mounts via shell32/virtdisk internally - no CLI command</span>
+<span class="cm">// line is generated, so RULE-02 cannot see this path.</span>
+
+<span class="cm">// --- Option A: DeviceFileEvents correlation (available now, weak signal) ---</span>
+DeviceFileEvents
+| <span class="kw">where</span> InitiatingProcessFileName =~ <span class="str">"explorer.exe"</span>
+| <span class="kw">where</span> FolderPath <span class="fn">matches regex</span> <span class="str">@"^[A-Z]:\\\\$"</span>
+   <span class="kw">or</span> FileName <span class="fn">endswith</span> <span class="str">".iso"</span> <span class="kw">or</span> FileName <span class="fn">endswith</span> <span class="str">".vhd"</span> <span class="kw">or</span> FileName <span class="fn">endswith</span> <span class="str">".vhdx"</span>
+| <span class="kw">project</span> Timestamp, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName,
+          FileName, FolderPath, ActionType
+<span class="cm">// FP considerations: explorer.exe touches .iso files for many legitimate reasons</span>
+<span class="cm">// (browsing downloads, copying images). Use as secondary correlation, not standalone alert.</span>
+
+<span class="cm">// --- Option B (preferred): VHDMP-Operational event log, ingested as custom table ---</span>
+<span class="cm">// Requires forwarding Microsoft-Windows-VHDMP-Operational via AMA custom XML collection.</span>
+<span class="cm">// VHDMP_CL</span>
+<span class="cm">// | where EventID_d in (1, 12)  // verify exact IDs against your build before deploying</span>
+<span class="cm">// | where InitiatingProcessAccountName !has "SYSTEM"</span>
+<span class="cm">// | project TimeGenerated, Computer, EventID_d, AccountName_s, FileName_s</span>
+<span class="cm">// FP considerations: legitimate installer/driver-package ISO mounting will also</span>
+<span class="cm">// appear here - baseline normal mount volume per host before alerting.</span></div>
+  </div>
+</div>
+
+<!-- REGUŁA 3 -->
+<div class="rule-card">
+  <div class="rule-header">
+    <span class="rule-id">RULE-03</span>
+    <span class="rule-title">[Privilege Escalation - T1068] Korelacja: montowanie obrazu + eskalacja konta</span>
+    <span class="rule-mitre">DeviceProcessEvents (join)</span>
+  </div>
+  <div class="rule-body">
+    <div class="rule-desc">
+      Combines the weak signal from RULE-02 (the mounting loop) with the stronger signal of an account change: a shell started within 5 minutes of the last mount, running under <strong>a different, higher-privileged account</strong> than the one that performed the mount. The key design decision: rather than filtering hard on <code>AccountName == "SYSTEM"</code> - which would miss other forms of escalation and presuppose exactly what we are looking for - the rule detects the account <strong>change</strong> itself between the preparatory stage and the shell spawn - <code>SpawnAccount != AccountName</code>. The initiating process list drops <code>diskpart.exe</code>to avoid self-matching: without that, diskpart used to mount the image would match both legs of the join and raise an alert on every single use, regardless of any actual escalation.
+    </div>
+    <span class="badge r">High confidence (after correction)</span>
+    <span class="badge c">T1068</span>
+<div class="code-block"><span class="cm">// RULE-03: RoguePlanet correlation - mount loop followed by account-escalated shell</span>
+<span class="cm">// Rationale: combines weak signal (mount loop) with strong signal (shell spawned</span>
+<span class="cm">// under a DIFFERENT account than the one that performed the mount) within a 5-minute</span>
+<span class="cm">// window. diskpart.exe intentionally excluded from SuspiciousSpawns to avoid</span>
+<span class="cm">// self-matching against its own mount-triggering invocation in MountLoops.</span>
+<span class="kw">let</span> <span class="hl">MountLoops</span> = DeviceProcessEvents
+    | <span class="kw">where</span> ProcessCommandLine <span class="fn">has_any</span> (<span class="str">"Mount-DiskImage"</span>, <span class="str">"mountvol"</span>, <span class="str">"-ImagePath"</span>,
+                                       <span class="str">"select vdisk file"</span>, <span class="str">"attach vdisk"</span>)
+    | <span class="kw">summarize</span> <span class="hl">MountCount</span> = <span class="fn">count</span>(), <span class="hl">LastMount</span> = <span class="fn">max</span>(Timestamp)
+        <span class="kw">by</span> DeviceName, AccountName = InitiatingProcessAccountName;
+<span class="kw">let</span> <span class="hl">SuspiciousSpawns</span> = DeviceProcessEvents
+    | <span class="kw">where</span> FileName <span class="fn">has_any</span> (<span class="str">"powershell.exe"</span>, <span class="str">"pwsh.exe"</span>, <span class="str">"cmd.exe"</span>, <span class="str">"conhost.exe"</span>)
+    | <span class="kw">where</span> InitiatingProcessFileName <span class="fn">!in~</span> (<span class="str">"services.exe"</span>, <span class="str">"svchost.exe"</span>,
+                                       <span class="str">"wininit.exe"</span>, <span class="str">"taskeng.exe"</span>, <span class="str">"schtasks.exe"</span>)
+    | <span class="kw">project</span> DeviceName, DeviceId, SpawnTime = Timestamp, InitiatingProcessFileName, FileName,
+              ProcessCommandLine, SpawnAccount = AccountName;
+MountLoops
+| <span class="kw">where</span> MountCount &gt;= <span class="num">3</span>
+| <span class="kw">join</span> <span class="kw">kind=inner</span> SuspiciousSpawns <span class="kw">on</span> DeviceName
+| <span class="kw">where</span> SpawnTime <span class="kw">between</span> (LastMount .. LastMount + <span class="num">5m</span>)
+| <span class="kw">where</span> SpawnAccount != AccountName
+| <span class="kw">project</span> DeviceName, DeviceId, MountingAccount = AccountName, SpawnAccount, MountCount, LastMount,
+          SpawnTime, InitiatingProcessFileName, FileName, ProcessCommandLine
+<span class="cm">// FP considerations: legitimate account-switch scenarios (RunAs, scheduled tasks</span>
+<span class="cm">// under service accounts, UAC elevation) will still appear here. SpawnAccount !=</span>
+<span class="cm">// AccountName is the core anti-noise filter - same-user mount-then-shell, the</span>
+<span class="cm">// overwhelming majority of legitimate activity, is excluded entirely.</span></div>
+  </div>
+</div>
+
+</div>
+
+<!-- COVERAGE MAP -->
+<div class="sec">
+<div class="sl c">Detection coverage map</div>
+<table class="it">
+  <thead>
+    <tr>
+      <th>Etap</th>
+      <th>Opis</th>
+      <th>MITRE</th>
+      <th>Rule</th>
+      <th>Coverage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Prereq</td>
+      <td>Low-privileged foothold on the host</td>
+      <td class="td-c">T1078 / T1566 (poza zakresem)</td>
+      <td class="td-c">-</td>
+      <td class="td-r">None (depends on existing initial-access detection)</td>
+    </tr>
+    <tr>
+      <td>Prereq</td>
+      <td>ISO/VHD image mounting - CLI path</td>
+      <td class="td-c">T1204</td>
+      <td class="td-g">RULE-02</td>
+      <td class="td-y">Partial (weak, contextual signal)</td>
+    </tr>
+    <tr>
+      <td>Prereq</td>
+      <td>Montowanie obrazu ISO/VHD - Eksplorator (dwuklik)</td>
+      <td class="td-c">T1204</td>
+      <td class="td-g">RULE-02B</td>
+      <td class="td-y">Partial (Option A) / Full with AMA (Option B)</td>
+    </tr>
+    <tr>
+      <td>Race / Impact</td>
+      <td>MsMpEng.exe spawns a shell</td>
+      <td class="td-c">T1068 · T1211</td>
+      <td class="td-g">RULE-01</td>
+      <td class="td-g">Full ✓</td>
+    </tr>
+    <tr>
+      <td>Race / Impact</td>
+      <td>Eskalacja konta skorelowana z etapem montowania</td>
+      <td class="td-c">T1068</td>
+      <td class="td-g">RULE-03</td>
+      <td class="td-g">Full (as a redundant layer to RULE-01)</td>
+    </tr>
+    <tr>
+      <td>Race</td>
+      <td>The TOCTOU race inside the engine itself (kernel/driver level)</td>
+      <td class="td-c">CWE-59</td>
+      <td class="td-c">-</td>
+      <td class="td-r">None (beyond the reach of log-based telemetry)</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- MITRE -->
+<div class="sec">
+<div class="sl">MITRE ATT&amp;CK mapping</div>
+<div class="mg">
+  <div class="mc2"><div class="mid">T1204</div><div class="mname">User Execution</div><div class="mtactic">Preparation - mounting an ISO/VHD image as an exploit prerequisite</div></div>
+  <div class="mc2"><div class="mid">T1068</div><div class="mname">Exploitation for Privilege Escalation</div><div class="mtactic">The core technique - a race condition in MsMpEng</div></div>
+  <div class="mc2"><div class="mid">T1211</div><div class="mname">Exploitation for Defense Evasion</div><div class="mtactic">An attack aimed at a security component (the AV engine)</div></div>
+  <div class="mc2"><div class="mid">T1059.001</div><div class="mname">Command and Scripting: PowerShell</div><div class="mtactic">Shell spawn as the result of successful exploitation</div></div>
+  <div class="mc2"><div class="mid">T1059.003</div><div class="mname">Command and Scripting: Windows Command Shell</div><div class="mtactic">cmd.exe as an alternative shell payload</div></div>
+</div>
+</div>
+
+<!-- REFERENCJE -->
+<div class="sec">
+<div class="sl">References</div>
+<table class="it">
+  <thead><tr><th>Source</th><th>Reference</th></tr></thead>
+  <tbody>
+    <tr><td>Microsoft MSRC</td><td class="td-c">Microsoft Defender Elevation of Privilege Vulnerability - CVE-2026-50656 · 16 czerwca 2026</td></tr>
+    <tr><td>NVD / CVE.org</td><td class="td-c">CVE-2026-50656 Detail - CWE-59, CVSS 3.1: 7.8 (CNA) / 7.0 (NVD)</td></tr>
+    <tr><td>GitHub PoC</td><td class="td-c">github.com/MSNightmare/RoguePlanet - the author's description of the race condition and its limitations</td></tr>
+    <tr><td>MITRE ATT&amp;CK</td><td class="td-c">T1204, T1068, T1211, T1059.001, T1059.003</td></tr>
+    <tr><td>KQL Library</td><td class="td-c">kql-library.html - Detection Rules · Advanced Hunting</td></tr>
+    <tr><td>HUNT-002</td><td class="td-c">Prinz Eugen Ransomware - Detection Engineering · ROOTBOY · Czerwiec 2026</td></tr>
+  </tbody>
+</table>
+</div>
+
+<footer>
+  <span>// HUNT-003 · RoguePlanet · CVE-2026-50656 · Detection Engineering · 30 Cze 2026</span>
+  <span>KQL · Defender XDR · Sentinel · MITRE ATT&CK · Threat-Informed Defense</span>
+</footer>
+
+
+<div class="doc-footer">
+  <span class="label">Document metadata</span>
+    <div class="kvrow"><span class="k">Case ID</span><span class="v">HUNT-003</span></div>
+  <div class="kvrow"><span class="k">Analysis date</span><span class="v">2026-06-30</span></div>
+  <div class="kvrow"><span class="k">Classification</span><span class="v">TLP:CLEAR</span></div>
+  <div class="kvrow"><span class="k">Analysis tooling</span><span class="v">Defender XDR, Microsoft Sentinel</span></div>
+  
+  <div class="fblock">
+    <span class="label">Scope and mandate</span>
+    <p>Development of 5 KQL rules for CVE-2026-50656 (alias RoguePlanet, CWE-59, CVSS 3.1 7.8 High) based on Microsoft MSRC material, the NVD entry and the public Nightmare Eclipse PoC. Out of scope: detonating the exploit in the lab.</p>
+  </div>
+  <div class="fblock">
+    <span class="label">Retention and evidence gaps</span>
+    <p>The analysis rests solely on the vulnerability description and the public PoC - there is no first-hand lab run confirming observability in telemetry. At the time of writing the vendor had not shipped a patch (status: in progress), so the effectiveness of the rules against future variants and against patched versions remains unknown.</p>
+  </div>
+  <table>
+    <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>1.0</td><td>2026-12-01</td><td>Moved to the shared report template (assets/report.css v1.0)</td></tr>
+    </tbody>
+  </table>
+  <p>Portfolio material from a private DFIR lab. Not a commissioned report and not an opinion issued to any third party. Sensitive data is anonymised and detail that would allow the attack to be reproduced is omitted.</p>
+</div>
+</div>
+<script src="assets/report.js" defer></script>
+</body>
+</html>

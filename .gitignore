@@ -1,0 +1,32 @@
+# --------------------------------------------------------------------------
+# Material that must never reach this repository.
+#
+# The repository is PUBLIC and is served as GitHub Pages, so anything committed
+# here is world-readable and will be indexed. Everything below stays local.
+# --------------------------------------------------------------------------
+
+# Source case files. Holds TLP:AMBER and TLP:RED reports, the evidence/
+# directory - which includes an exfiltration archive containing live lab
+# canaries - and abuse correspondence carrying third-party e-mail addresses.
+# Published write-ups are built FROM this material; the material itself is not
+# published. Do not remove this line.
+reports/
+
+# Older write-ups retired from the portfolio. Kept locally for reference.
+archive/
+
+# Working copies taken before the template migration, before the dash pass and
+# before the English translation. Note that a leading dot only stops Jekyll
+# from SERVING a directory - git still publishes it, and the GitHub web
+# interface still lists it.
+.backup-*/
+
+# Local scratch and preview artefacts.
+_preview-tmp.html
+*.tmp
+*.bak
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
