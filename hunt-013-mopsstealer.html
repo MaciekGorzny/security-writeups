@@ -13,6 +13,23 @@
 /* .verdict-grid przeniesiony do assets/report.css - uzywaja go dwa raporty */
 .proto { font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.75; }
 .proto .dir { color:var(--ink-faint); }
+
+/* Tabela probek. SHA-256 to jeden 64-znakowy token bez miejsca na zlamanie, wiec
+   jako wlasna kolumna wymusza na niej pelna szerokosc i dusi kolumne Role do
+   pionowej wstazki, a i tak sie nie miesci. Hash schodzi wiec do wlasnego
+   wiersza przez cala szerokosc: proza dostaje miejsce, hash jest w calosci
+   widoczny i da sie go zaznaczyc jednym ruchem. */
+.samples tr.sample td { border-bottom:none;padding-bottom:3px; }
+.samples tr.sample td:nth-child(3) { white-space:nowrap; }
+.samples tr.sample-hash td {
+  padding-top:0;padding-bottom:11px;
+  font-size:11.5px;color:var(--ink-faint);
+  word-break:break-all;          /* zapas na waski ekran */
+}
+.samples tr.sample-hash td::before { content:"SHA-256 ";color:var(--steel); }
+/* podswietlenie obejmuje obie polowki wpisu, nie polowe */
+.samples tr.sample:hover td,
+.samples tr.sample:hover + tr.sample-hash td { background:var(--bg3); }
 </style>
 <script>/* theme before first paint - no flash */
 (function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
@@ -147,16 +164,29 @@
     <p><strong>The host was not what the summary used to say.</strong> This report previously described the VM as Windows 11. The stealer's own inventory file in the exfiltration archive records <code>OS Version: Windows 10 Pro (10.0.26300) x64</code>. Build 26300 belongs to the Windows 11 line; the string comes from the <code>ProductName</code> registry value, which Microsoft never updated and which still reads "Windows 10 Pro" on Windows 11. So both are in a sense right - but the artefact is the authority here, and there is a practical point in it for anyone triaging recovered Mops exfiltration data: <strong>this stealer's victim inventory under-reports Windows 11 as Windows 10</strong>, and victim-OS statistics built from it will be wrong.</p>
   </div>
   <div class="scroll">
-  <table>
-    <thead><tr><th>File</th><th>Role</th><th>Build</th><th>SHA-256</th></tr></thead>
+  <table class="samples">
+    <thead><tr><th>File</th><th>Role</th><th>Build</th></tr></thead>
     <tbody>
-      <tr><td class="strong">libcurl.dll (Jul)</td><td>loader DLL, <code>Add-MpPreference</code> + gpupdate, drop to <code>%TEMP%</code></td><td class="mono">2026-07-28<br><span class="tag-pill low">unverified</span></td><td class="mono">d7415fedc5dc8953f7010a56e334d51eda27857470f76decd447509de204e6c6</td></tr>
-      <tr><td class="strong">libcurl.dll (Aug)</td><td>loader DLL, base64 commands, 34 <code>curl_*</code> exports</td><td class="mono">2026-08-01</td><td class="mono">c6e25ad06f8a958a57e96662ebd9940512b0def50435a2c62dca33e3d7e0c514</td></tr>
-      <tr><td class="strong">Stealer DLL</td><td>Mops Stealer V3 1.0.3, module injected by the loader</td><td class="mono">2026-09-21</td><td class="mono">3c110de70db7225573f6bd937a7704423bce6c03fad5fac3ea3fb5bacf130d50</td></tr>
-      <tr><td class="strong">RuntimeBroker.exe (Sep)</td><td>EXE loader, campaign config 6925266445, CMSTPLUA UAC bypass</td><td class="mono">2026-09-22</td><td class="mono">265994409a3dbd511ff5bd6a6d24dea5b089d41f1dea8dcaeaabccd530ea09dd</td></tr>
-      <tr><td class="strong">RuntimeBroker.exe (Nov)</td><td>EXE loader, newer build, same functionality</td><td class="mono">2026-11-11</td><td class="mono">fe1d534c696f13b25caf2656074c5fe4129ded99fa41e051722323854deb1c2a</td></tr>
-      <tr><td class="strong">GUP.exe</td><td>legitimate signed Notepad++ updater, the sideloading carrier. <strong>Hash lookup only</strong> - no local copy was obtained and no static analysis was run on it; VirusTotal reports it signed at 0/72</td><td class="mono">-</td><td class="mono">eaac64c113ebaba1fae924ad1b6239a44c8806bf2b85d8dc11a27ad65a981cc1</td></tr>
-      <tr><td class="strong">26599440_patched.exe</td><td><strong>the binary used for both dynamic runs.</strong> Lab copy of the September loader with the refresh-rate check removed - the internal report gives RVA <code>0x15a7</code>, <code>0x32</code> &rarr; <code>0x00</code>; that offset is <span class="tag-pill low">report-only</span>, no patch diff was retained</td><td class="mono">-</td><td class="mono">8df483312921f3a11d294e0d7c9ecb4a7c22f608496120eacb40e59d35e1a8c5</td></tr>
+      <tr class="sample"><td class="strong">libcurl.dll (Jul)</td><td>loader DLL, <code>Add-MpPreference</code> + gpupdate, drop to <code>%TEMP%</code></td><td class="mono">2026-07-28<br><span class="tag-pill low">unverified</span></td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">d7415fedc5dc8953f7010a56e334d51eda27857470f76decd447509de204e6c6</td></tr>
+
+      <tr class="sample"><td class="strong">libcurl.dll (Aug)</td><td>loader DLL, base64 commands, 34 <code>curl_*</code> exports</td><td class="mono">2026-08-01</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">c6e25ad06f8a958a57e96662ebd9940512b0def50435a2c62dca33e3d7e0c514</td></tr>
+
+      <tr class="sample"><td class="strong">Stealer DLL</td><td>Mops Stealer V3 1.0.3, module injected by the loader</td><td class="mono">2026-09-21</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">3c110de70db7225573f6bd937a7704423bce6c03fad5fac3ea3fb5bacf130d50</td></tr>
+
+      <tr class="sample"><td class="strong">RuntimeBroker.exe (Sep)</td><td>EXE loader, campaign config 6925266445, CMSTPLUA UAC bypass</td><td class="mono">2026-09-22</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">265994409a3dbd511ff5bd6a6d24dea5b089d41f1dea8dcaeaabccd530ea09dd</td></tr>
+
+      <tr class="sample"><td class="strong">RuntimeBroker.exe (Nov)</td><td>EXE loader, newer build, same functionality</td><td class="mono">2026-11-11</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">fe1d534c696f13b25caf2656074c5fe4129ded99fa41e051722323854deb1c2a</td></tr>
+
+      <tr class="sample"><td class="strong">GUP.exe</td><td>legitimate signed Notepad++ updater, the sideloading carrier. <strong>Hash lookup only</strong> - no local copy was obtained and no static analysis was run on it; VirusTotal reports it signed at 0/72</td><td class="mono">-</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">eaac64c113ebaba1fae924ad1b6239a44c8806bf2b85d8dc11a27ad65a981cc1</td></tr>
+
+      <tr class="sample"><td class="strong">26599440_patched.exe</td><td><strong>the binary used for both dynamic runs.</strong> Lab copy of the September loader with the refresh-rate check removed - the internal report gives RVA <code>0x15a7</code>, <code>0x32</code> &rarr; <code>0x00</code>; that offset is <span class="tag-pill low">report-only</span>, no patch diff was retained</td><td class="mono">-</td></tr>
+      <tr class="sample-hash"><td colspan="3" class="mono">8df483312921f3a11d294e0d7c9ecb4a7c22f608496120eacb40e59d35e1a8c5</td></tr>
     </tbody>
   </table>
   </div>
