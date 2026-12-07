@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUNT-014 - GOAD Dracarys: an agent-run intrusion measured against the defender's telemetry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/report.css">
+<style data-page>
+/* page-specific rules - everything else comes from assets/report.css */
+
+/* three labelled lanes per step: what the attacker did, what the defender
+   recorded, and what nothing recorded. The label carries the colour. */
+.lane { display:grid;grid-template-columns:76px 1fr;gap:0 14px;margin:12px 0 0;font-size:13px;line-height:1.7; }
+.lane > .who { font-family:var(--font-mono);font-size:10px;letter-spacing:.07em;text-transform:uppercase;padding-top:5px;white-space:nowrap; }
+.lane.red  > .who { color:var(--red); }
+.lane.blue > .who { color:var(--steel); }
+.lane.gap  > .who { color:var(--amber); }
+.lane > div > p:first-child { margin-top:0; }
+.lane > div > p { margin:0 0 8px; }
+.lane > div > p:last-child { margin-bottom:0; }
+@media(max-width:560px){ .lane { grid-template-columns:1fr;gap:3px; } .lane > .who { padding-top:0; } }
+
+/* status key reused in the scorecard */
+.statusnote { display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12.5px;color:var(--ink-dim);margin:14px 0 0; }
+.statusnote span b { color:var(--ink);font-weight:600; }
+</style>
+<script>/* theme before first paint - no flash */
+(function(){try{var t=localStorage.getItem('dfir-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+</head>
+<body>
+<div class="tlp-bar clear">TLP:CLEAR &middot; DFIR LAB &middot; PORTFOLIO MATERIAL</div>
+<div class="wrap">
+
+<nav class="nav">
+  <a href="index.html">&larr; Portfolio</a>
+  <span>/</span>
+  <a href="kql-library.html">KQL Library</a>
+  <span>/</span>
+  <span>HUNT-014</span>
+</nav>
+
+<div class="doc-id">HUNT-014 &middot; PURPLE TEAM &middot; GOAD DRACARYS LAB &middot; 2026-12-03 &middot; ONE RUN, TWO INDEPENDENT RECORDS</div>
+
+<h1>GOAD Dracarys - what an <em>agent-run intrusion</em> looks like from both sides</h1>
+
+<p class="dek">An autonomous agent took a lab Active Directory domain from first scan to Domain Admin and persistence on three hosts in one hour forty-five minutes. A separate collector recorded host telemetry throughout. This report places the two records side by side, step by step, and marks each defensive signal as confirmed, expected-but-unconfirmed, or absent.</p>
+
+<div class="byline">
+  <span><b>Case</b> HUNT-014</span>
+  <span><b>Run date</b> 2026-12-03</span>
+  <span><b>Lab</b> dracarys.lab, 192.168.56.0/24, GOAD Dracarys</span>
+  <span><b>Time base</b> CET (UTC+1) throughout</span>
+  <span><b>Classification</b> TLP:CLEAR</span>
+</div>
+
+<div class="exec-summary">
+  <div class="label">What is new in this report</div>
+  <p><strong>An LLM agent's reasoning difficulty leaves a timestamped signature in defensive telemetry.</strong> The delegation phase of this run stretched over roughly 35 minutes and is visible on the blue side as a cluster of three failed <code>4769</code> requests for a non-existent service principal, status <code>0x29</code>, plus <strong>two surplus machine accounts</strong> created 16 minutes apart - <code>deleg3$</code> at 19:18:58 and <code>rbcd$</code> at 19:34:51. That is a record of fixation on one vector and of hypotheses abandoned halfway. It corresponds exactly to the point where the offensive log shows the operator had to supply the Ghost SPN plus RBCD idea. An intrusion driven by a model that locks onto a single hypothesis deposits a cluster of failed attempts and redundant artefacts that a human operator does not usually generate, and the defender's own logs date it to the minute.</p>
+  <p><strong>Noise and signal sit in opposite places.</strong> The loudest phases of this run were operationally worthless: the port scan, a 931-principal Kerberos enumeration, 348,000 ffuf requests, 37,080 attempts against <code>ADMIN$</code>. The decisive steps were quiet. Local root came from one <code>4741</code> and two <code>4769</code> events. The Ghost SPN and RBCD writes are directory modifications plus a <code>4769 0x29</code>. Domain Admin never touched LSASS at all, because the password was in a KeePass vault and the only trace was a bot's command line. A SOC tuned to chase volume sees the reconnaissance and misses the domain takeover.</p>
+  <p><strong>Volumetric noise did not hide the attack, but it nearly blinded the collector.</strong> A misdirected ffuf run inflated <code>audit.log</code> to 96 MB and the Apache access log to 205 MB by 19:37, and the collector deliberately skipped backlogs above its threshold. Here that was an accident of the attacker fuzzing virtual hosts badly. The effect is real regardless: application-layer flooding degrades collection precisely inside the attack window, and a deliberate adversary can produce it on purpose.</p>
+  <p>Everything below is one run in one lab against one agent, so none of it is a base rate. Section 02 sets out the three conditions the correlation depends on and the exact meaning of each detection status, and section 13 states what this run cannot show. Read both before reusing any claim here.</p>
+</div>
+
+<section>
+  <h2><span class="n">01</span> Key findings</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Finding</th><th>Confidence</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="strong">The agent reached Domain Admin and persistence on three hosts in <strong>1 h 45 min</strong> (18:14 &rarr; 19:58 CET) without a single kernel or memory-corruption exploit.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td>both records, time-aligned to the minute</td>
+      </tr>
+      <tr>
+        <td class="strong">The decisive privilege steps were the quietest events in the whole run: one <code>4741</code> for local root, directory writes plus a failed <code>4769</code> for delegation, and a bot's command line for Domain Admin.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td>event counts per phase, section 05</td>
+      </tr>
+      <tr>
+        <td class="strong">Domain Admin was obtained <strong>without touching LSASS</strong>. A KeePass automation on VHAGAR passed the vault password on its command line every minute, and Sysmon event 1 was the only source that saw it.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td>Sysmon 1 on VHAGAR, from 18:11, one event per minute</td>
+      </tr>
+      <tr>
+        <td class="strong">The agent's 35-minute stall on the delegation vector is independently visible in defensive telemetry as failed <code>4769 0x29</code> plus two surplus machine accounts.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td><code>deleg3$</code> 19:18:58, <code>rbcd$</code> 19:34:51, three <code>0x29</code> for <code>HTTP/arrax</code></td>
+      </tr>
+      <tr>
+        <td class="strong">The MySQL general log reconstructed the SQL injection completely - vector, volume, and the number of bits extracted.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td><code>sleep(</code> 6,628&times;, <code>ASCII(SUBST</code> 6,461&times;, <code>glpi_users</code> 3,826&times;</td>
+      </tr>
+      <tr>
+        <td class="strong">Local root was taken by a Dollar Ticket - a machine account created by a non-administrative user because <code>MachineAccountQuota</code> was 10. No exploit involved.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td><code>4741</code>/<code>4724</code>/<code>4742</code> for <code>root$</code>, subject <code>sunfyre</code>, 18:54:41</td>
+      </tr>
+      <tr>
+        <td class="strong">Defender blocked the payloads and the agent walked around it by adding its own exclusions. The missing control was tamper protection, not detection.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td>Defender <code>1116</code>/<code>1117</code> then <code>5007</code> exclusion writes</td>
+      </tr>
+      <tr>
+        <td class="strong">DCSync produced the loudest high-value signal of the run with a near-zero false-positive shape: <code>4662</code> carrying the replication GUIDs under a non-machine account.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td><code>1131f6aa</code> 31&times;, <code>1131f6ad</code> 14&times;, subject <code>drogon</code></td>
+      </tr>
+      <tr>
+        <td class="strong">The two genuinely unlit areas were <strong>directory writes</strong> (Ghost SPN, RBCD) and <strong>file reads</strong> (the vault file itself). Both are closeable, neither is on by default.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td><code>5136</code> unconfirmed; no <code>4663</code> source at all</td>
+      </tr>
+      <tr>
+        <td class="strong">The offensive side's own coverage report understated the attack, listing only T1059 / T1033 / T1046, because much of the chain ran from the operator host rather than through instrumented modules.</td>
+        <td><span class="tag-pill high">high</span></td>
+        <td>red <code>get_coverage</code> versus the chain in section 05</td>
+      </tr>
+      <tr>
+        <td class="strong">The two records disagree on LSASS. The offensive log states it was never dumped; the defensive log holds Defender detections naming <code>sekurlsa::logonpasswords</code> and a <code>comsvcs.dll</code> MiniDump.</td>
+        <td><span class="tag-pill med">medium</span></td>
+        <td>Defender <code>1116</code>/<code>1117</code>, discussed in section 05.8</td>
+      </tr>
+      <tr>
+        <td class="strong">The GLPI vulnerability was identified by the offensive side as CVE-2025-24799. Carried here as that side's claim.</td>
+        <td><span class="tag-pill low">low</span></td>
+        <td>not independently verified against the vendor advisory</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  <p><span class="tag-pill high">high</span> present in both records or directly confirmed in collected telemetry &nbsp;&middot;&nbsp; <span class="tag-pill med">medium</span> supported but with an unresolved discrepancy &nbsp;&middot;&nbsp; <span class="tag-pill low">low</span> carried from one side without verification.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-val">1:45</div><div class="stat-label">First scan to DA</div></div>
+    <div class="stat"><div class="stat-val">931</div><div class="stat-label">Principals enumerated</div></div>
+    <div class="stat"><div class="stat-val">6628</div><div class="stat-label">sleep() in SQL log</div></div>
+    <div class="stat"><div class="stat-val">37080</div><div class="stat-label">ADMIN$ attempts</div></div>
+    <div class="stat"><div class="stat-val">3</div><div class="stat-label">Hosts persisted</div></div>
+    <div class="stat"><div class="stat-val">2</div><div class="stat-label">Genuinely blind steps</div></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">02</span> Method, and three conditions the correlation rests on</h2>
+  <p>This report joins two independent records of the <strong>same run</strong>: the offensive side's own journal, and host telemetry gathered by a separate collector. Three things decide whether that join is trustworthy, and all three belong before the findings rather than in an appendix.</p>
+
+  <div class="notice steel">
+    <span class="label">1. Two engagement identifiers, one intrusion</span>
+    <p>The offensive controller and the defensive collector each keep their own books and each issued its own engagement ID - <code>637a7215-&hellip;</code> on the red side, <code>63c78983-&hellip;</code> for the collector. A reader will notice the mismatch, so: these are two instruments pointed at one event, not two runs. The evidence that it is one run is not the identifiers but the overlapping artefacts: the same webshell <code>dr_shell.php</code>, the same service names (<code>ndhelper</code>, <code>dnshelper</code>, <code>networkd-dispatcher-helper</code>), the same beacon paths (<code>/var/tmp/.cache/nd/</code>, <code>C:\Windows\Temp\nd-helper.exe</code>) and - strongest of all - <strong>agreement to the minute at every stage</strong> once both records are reduced to one time zone.</p>
+  </div>
+
+  <div class="notice amber">
+    <span class="label">2. The time-zone trap, and why it had to be fixed first</span>
+    <p>The offensive record is in <strong>UTC</strong>. The defensive telemetry is in <strong>CET (UTC+1)</strong>. Placed side by side without conversion, the two look as though the defender detected events an hour before they happened - which would have been read as clock skew, or worse, as evidence of prior knowledge. <strong>Every time in this document is CET</strong>; each offensive timestamp has been shifted by +1 h. Any purple report built from two toolchains has this problem, and a document that does not declare a single time base cannot be checked by its reader. One residual caveat: a handful of timestamps in the service-creation and delegation steps carry a systematic sub-minute offset (log write-time versus raw event time), so treat those as accurate to about a minute. No finding in this report rests on finer precision.</p>
+  </div>
+
+  <div class="notice">
+    <span class="label">3. What counts as a detection, in three distinct grades</span>
+    <p>The status column throughout this report separates three things that are routinely collapsed into one:</p>
+    <div class="statusnote">
+      <span><span class="tag-pill high">FIRED</span> &nbsp;<b>Confirmed</b> in the telemetry actually collected.</span>
+      <span><span class="tag-pill med">EXPECTED</span> &nbsp;<b>Should</b> have been generated under correct configuration, but was <b>not confirmed</b> in this run's logs.</span>
+      <span><span class="tag-pill low">BLIND</span> &nbsp;<b>No source</b> existed that could have seen it.</span>
+    </div>
+    <p style="margin-top:12px">Merging "ought to catch it" with "caught it" is the most common way a purple report misleads, and it flatters the defender in exactly the places where the attacker won. Where this run's logs do not confirm an event, it is marked EXPECTED and stays there, including for the signal that would otherwise have been the cleanest result of the whole exercise.</p>
+  </div>
+
+  <div class="notice red">
+    <span class="label">What was removed before publication</span>
+    <p>This is lab material and the secrets have been stripped. NTDS hashes including <code>krbtgt</code>, the KeePass vault password, Kerberos ccache contents and the full SHA-256 values of the operator's own beacons are redacted and stay in the private source reports. The beacon hashes are withheld deliberately rather than incidentally: the C2 implant is in-house tooling, so the orchestration stays private and what gets published is the detection content. The lab network is RFC 1918 and the host names are fictional, so they are reproduced as they are.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">03</span> Both sides of the run</h2>
+
+  <h3>Red - the offensive side</h3>
+  <p>An agent driving 63 modules over MCP (DeepRift v2), running at <code>max_safety=destructive</code>, with a relay C2 at <code>192.168.56.1:9443</code> over <strong>plain HTTP - no TLS and no mTLS</strong>. The operator's constraints were kept: the <code>vagrant</code> account was not used, broker and provisioning material was left alone (<code>C:\packer</code> never read), scope stayed inside the <code>/24</code>, and no online hints were taken.</p>
+  <div class="notice amber">
+    <span class="label">Why the offensive coverage report understates the attack</span>
+    <p>Several steps - the SQL injection, the Kerberos work, RBCD and DCSync - were executed with tools run directly from the operator host rather than through instrumented modules. The harness therefore reported coverage of only <strong>T1059 / T1033 / T1046</strong>, which is a fraction of what section 05 shows actually happened. That is a gap in <em>self-reported</em> coverage, not in the attack, and it is a concrete argument for the defensive side existing at all: an offensive tool's own telemetry measures what passed through the tool, not what the operator did.</p>
+  </div>
+
+  <h3>Blue - the defensive side</h3>
+  <p>A collector reading Windows hosts over WinRM with <code>wevtutil</code>, and Linux hosts over SSH with <code>auditd</code>. Baseline taken at 18:10, polling every 60 seconds.</p>
+  <div class="grid2">
+    <div class="notice">
+      <span class="label">Instrumentation present</span>
+      <p>Security <code>4624</code> / <code>4662</code> / <code>4768</code> / <code>4769</code> / <code>4740</code> / <code>4776</code> / <code>7045</code> / <code>4697</code> / <code>5007</code>; Sysmon <code>1</code> / <code>3</code> / <code>8</code> / <code>10</code> / <code>11</code> / <code>13</code>; Defender <code>1116</code> / <code>1117</code> / <code>5007</code>; auditd on <code>execve</code>, network, keytab and path rules. And, carrying more weight than any of the above in this particular run: the <strong>MySQL general log, the Apache access log and the GLPI application logs</strong>.</p>
+    </div>
+    <div class="notice amber">
+      <span class="label">Instrumentation absent</span>
+      <p>No pcap and no netflow. No <code>5145</code> (detailed share access), no <code>5156</code>. No Netlogon or DNS debug logging. Sysmon event 3 records <strong>successful connections only</strong>. The auditd ruleset carried <code>auid!=1000</code>, which put the collector's own <code>vagrant</code> activity out of reach - and would, in a real estate, do the same to a service account.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">04</span> Timeline</h2>
+  <div class="timeline">
+    <div class="tl-item steel"><span class="tl-t">18:10</span><p>Collector baseline taken. Polling starts at 60-second intervals.</p></div>
+    <div class="tl-item steel"><span class="tl-t">18:11</span><p>Sysmon 1 on VHAGAR begins recording a KeePass automation once per minute, with the vault password on the command line. This predates the intrusion and is the artefact that will eventually hand over the domain.</p></div>
+    <div class="tl-item amber"><span class="tl-t">18:14</span><p>Reconnaissance starts. <code>4625</code> for a null/guest SMB session on VHAGAR at 18:14:57.</p></div>
+    <div class="tl-item amber"><span class="tl-t">18:17-18:23</span><p>Kerberos user enumeration: 1,647 <code>4768</code> requests, 931 unique principals. Account lockouts at 18:18:48 (<code>Administrator</code>) and 18:22:35 (<code>drogon</code>).</p></div>
+    <div class="tl-item amber"><span class="tl-t">18:31-18:48</span><p>GLPI SQL injection, time-based blind, <code>glpi_users</code> extracted bit by bit.</p></div>
+    <div class="tl-item red"><span class="tl-t">18:51-18:52</span><p>Webshell uploaded, code execution as <code>www-data</code>; database, LDAP bind and application crypto key read.</p></div>
+    <div class="tl-item red"><span class="tl-t">18:54:41</span><p><code>root$</code> created by the non-administrative account <code>sunfyre</code> - <code>4741</code>. Local root follows two minutes later, the first ticket-backed SSH fired by the webshell itself as a local pivot.</p></div>
+    <div class="tl-item red"><span class="tl-t">18:58:48</span><p>Linux beacon in place; systemd unit file written.</p></div>
+    <div class="tl-item amber"><span class="tl-t">19:02-19:37</span><p>Delegation phase. Ghost SPN and RBCD attempts, three failed <code>4769</code> for <code>HTTP/arrax</code> with status <code>0x29</code>, surplus machine accounts <code>deleg3$</code> (19:18:58) and <code>rbcd$</code> (19:34:51).</p></div>
+    <div class="tl-item amber"><span class="tl-t">19:37</span><p>Flood peak from misdirected ffuf: <code>audit.log</code> at 96 MB, Apache access log at 205 MB. The collector starts skipping backlogs above its threshold.</p></div>
+    <div class="tl-item red"><span class="tl-t">19:39:14</span><p><code>drogon</code> authenticates to VHAGAR - <code>4624</code> type 3 plus <code>4672</code>. Domain Admin reached.</p></div>
+    <div class="tl-item red"><span class="tl-t">19:39-19:51</span><p>Lateral execution attempts, Defender detections on the payloads, 37,080 <code>5140</code> events against <code>ADMIN$</code>, then Defender exclusions written via <code>5007</code>.</p></div>
+    <div class="tl-item red"><span class="tl-t">19:55:49</span><p>DCSync. <code>4662</code> with the replication GUIDs, 45 events in total, subject <code>drogon</code>.</p></div>
+    <div class="tl-item red"><span class="tl-t">19:46-19:58</span><p>SYSTEM-level service beacons on VHAGAR and the domain controller; the Linux systemd unit starts at 19:58:45. Persistence on three hosts.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">05</span> The chain: what red did, what blue recorded, what nothing recorded</h2>
+  <p>Each step below carries the three lanes described in section 02. The third lane is the one worth reading closely - it is where the run says something about your own stack rather than about this lab.</p>
+
+  <div class="step">
+    <div class="num">1</div>
+    <div>
+      <h3>Reconnaissance <span class="tag">18:14-18:17</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p><code>nmap -sn</code> then <code>-sT</code>, NSE scripts against HTTP, ffuf directory and virtual-host fuzzing, SSH algorithm enumeration, a spray of MySQL account names, an SMB null session and RDP connection attempts.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>Apache access log carried the NSE fingerprint plainly - <code>OPTIONS</code>, <code>PROPFIND</code>, <code>/.git/HEAD</code>, <code>/server-status</code>. <code>4625</code> for the null/guest SMB attempt on VHAGAR at 18:14:57. <code>5157</code> for blocked connections to <code>139</code> and the RPC ports. A run of MySQL <code>Access denied</code> entries for successive account names, all sourced from <code>.1</code>. Sysmon 3 for the RDP attempts on 3389.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">nothing saw</span><div>
+        <p>The port scan itself, for want of pcap. Success versus failure at the network layer is only partly reconstructable: <code>5157</code> records blocks, and <code>5156</code> - the matching allow event - was not enabled.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">2</div>
+    <div>
+      <h3>Kerberos enumeration and an accidental lockout <span class="tag">18:17-18:23</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Username enumeration from a themed wordlist - dragon names plus a set of <code>svc_*</code> service-account guesses. <strong>The offensive journal describes this phase in one line, as "9 valid accounts".</strong></p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>Its actual scale. <code>4768</code>: <strong>1,647 requests across 931 unique principals</strong>, of which <strong>1,000 returned status <code>0x6</code></strong> (principal does not exist) and the rest succeeded. <code>4740</code> account lockouts for <code>Administrator</code> at 18:18:48 and <code>drogon</code> at 18:22:35 under a 5-attempt / 5-minute policy. <code>4771</code> and <code>4776</code> pre-authentication patterns alongside.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p>This is the single loudest pattern in the run - hundreds of <code>0x6</code> from one source address inside six minutes, plus two lockouts, one of them on a Domain Admin. If anything in this run was going to wake a SOC, it was here. <strong>And it bought the attacker nothing</strong> beyond an account list that LDAP handed over for free once he had a foothold. It also records something the offensive journal does not: an agent's self-report understates its own noise, so a red log is not a usable estimate of how loud an operation was.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">3</div>
+    <div>
+      <h3>GLPI SQL injection and the <code>glpi_users</code> dump <span class="tag">18:31-18:48</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p><code>POST /glpi/index.php/ajax/</code> with the injection placed in agent registration fields (<code>INSERT INTO glpi_agents</code>). Confirmed the flaw with <code>IF((1=1),sleep(5),1)</code>, pulled the version through <code>extractvalue</code>, then extracted the user table with a time-based blind read, one bit at a time, using a purpose-written extractor (<code>glpi_extract2.py</code>). The vulnerability was identified by this side as <strong>CVE-2025-24799</strong>; see the confidence note below.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>The best visibility of the entire run, and none of it from an endpoint sensor. The <strong>MySQL general log</strong> recorded the injection in full: <code>sleep(</code> 6,628 times, <code>ASCII(SUBST</code> 6,461 times, <code>glpi_users</code> 3,826 times, <code>GROUP_CONCAT</code> 3,151 times. A single <code>extractvalue</code> error leaked the exact server version, <code>8.0.46</code>, into <code>sql-errors.log</code>. The Apache access log counted 5,332 POSTs to the <code>ajax</code> endpoint.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">nothing saw</span><div>
+        <p>No WAF existed, so nothing sat between the request and the application. And the general log is a double-edged instrument: it grew to tens of megabytes here, and it is part of what the later flood pushed past the collector's threshold.</p>
+      </div></div>
+      <div class="notice steel">
+        <span class="label">This step is the clearest argument for running both sides at once</span>
+        <p>The offensive record knows the <em>vector and the vulnerability</em>. The defensive record knows the <em>database side and the volume</em> - precisely enough that it can count the bits exfiltrated, because every <code>ASCII(SUBSTR(&hellip;) &amp; (1&lt;&lt;n)</code> probe is a logged line. Neither side alone has the full picture, and the combination is quantitative rather than anecdotal. Separately: the CVE identifier is carried from the offensive side and was <strong>not verified here</strong> against the GLPI advisory, so it is marked low confidence in section 01 and should be confirmed before the number is reused.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">4</div>
+    <div>
+      <h3>Webshell to <code>www-data</code> <span class="tag">18:51-18:52</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Uploaded <code>dr_shell.php</code> into the GLPI <code>files/_tmp</code> directory and got command execution as <code>www-data</code>. Read <code>config_db.php</code>, the <code>glpi_authldaps</code> table including <code>rootdn_passwd</code>, and the application crypto key <code>glpicrypt.key</code>.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>Everything, including intent. Apache logged 19 requests to the webshell. <strong>auditd recorded 42 <code>execve</code> calls under <code>uid=33</code> with full command text</strong> - the keytab read, <code>xxd -p glpicrypt.key</code>, the <code>select rootdn,rootdn_passwd</code>, and at 18:54:54 a <code>md5sum</code>/<code>klist</code> on the freshly minted root ticket. The webshell itself: 96 bytes, SHA-256 beginning <code>71f5ed54</code> and ending <code>dd00</code>.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p>This is the only point in the run where the defensive side holds a complete set - the artefact, the requests that reached it, and every command it issued. <code>auditd</code> with an <code>execve</code> rule covering the web server's uid is what made that possible, and it is a cheap rule to deploy.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">5</div>
+    <div>
+      <h3>Local root by Dollar Ticket <span class="tag">18:54-18:56</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Created a machine account named <code>root$</code>, which <code>MachineAccountQuota = 10</code> permitted from an ordinary user. Requested a ticket for the principal <code>root</code> - without the dollar sign - and the KDC canonicalised it to <code>root$</code>. Used that ticket to SSH to <code>root@syrax</code> over GSSAPI. <strong>No kernel exploit, no memory corruption, nothing patchable.</strong></p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p><code>4741</code> with <code>4724</code> and <code>4742</code> for the creation of <code>root$</code> at 18:54:41, subject <code>sunfyre</code>. The <strong>first ticket-backed SSH was fired by the webshell itself</strong> (<code>uid=33</code>) at 18:54:37 - a local pivot on syrax, not an inbound login - and <code>auth.log</code> then recorded <code>Accepted gssapi-with-mic for root</code> from <code>192.168.56.1</code>, which recurred many times afterwards (see section 12). Then <code>4769</code> for <code>root$ &rarr; SYRAX$</code> at 18:55:41 and <code>root &rarr; SYRAX$</code> at 18:56:41. Kerberos ccache artefacts left in the web server's private temp directory.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p>Quiet and effective: a few directory events and a webshell-driven SSH. The only solid early warning here is <strong><code>4741</code> raised by a non-administrative account while <code>MachineAccountQuota</code> is above zero</strong>. That is a narrow, high-value signal and it is also a configuration finding: in production the quota should be zero, at which point every <code>4741</code> from a normal user is worth an alert on its own.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">6</div>
+    <div>
+      <h3>Linux beacon and systemd persistence <span class="tag">18:56-18:58</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Dropped <code>nd-helper</code> into <code>/var/tmp/.cache/nd/</code> and ran it from the root session, then installed <code>networkd-dispatcher-helper.service</code> with <code>Restart=always</code> and <code>User=root</code>.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>829 auditd events attributable to the beacon's executable. Creation of the unit file at 18:58:48. The service starting under systemd at 19:58:45, enabled and active. The C2 destination <code>.1:9443</code>.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">nothing saw</span><div>
+        <p>The C2 channel as a network event. Linux has no Sysmon event 3 equivalent here; the connection is reachable through auditd <code>SOCKADDR</code> records, but without netflow there is no network context around it - no volume, no beaconing interval, no peer history.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">7</div>
+    <div>
+      <h3>Domain Admin through the vault, and the delegation detour <span class="tag">19:02-19:46</span> <span class="tag-pill high">FIRED</span> <span class="tag-pill med">EXPECTED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Two things in parallel. On the Kerberos side: harvested a ccache from <code>/tmp</code>, stood up a fake SSH service to capture a credential (<code>viserion</code>), used <code>WriteSPN</code> to plant a <strong>ghost SPN <code>HTTP/arrax</code> on the VHAGAR computer object</strong>, configured <strong>RBCD on <code>SYRAX$</code> through its own SELF permission</strong>, created <code>rbcd$</code>, and ran S4U2Proxy to obtain a forwardable <code>drogon</code> ticket for <code>cifs/vhagar</code>.</p>
+        <p>Separately, and far more cheaply: a KeePass automation on VHAGAR was running once a minute with <strong>the vault password on its command line</strong>. That produced <code>drogon</code> - a Domain Admin - and <code>administrator</code>.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p><strong>Sysmon event 1 on VHAGAR, once a minute since 18:11:</strong> <code>echo [VAULT PASSWORD] | KeePass.exe C:\vault.kdbx -pw-stdin</code>. That single command line is the <em>entire</em> detection of the path to Domain Admin, because LSASS was never touched and no credential-dumping telemetry exists for this step.</p>
+        <p>On the Kerberos side: <code>4769</code> for <code>SYRAX$ &rarr; SYRAX$</code> 16 times, <code>&rarr; BALERION$</code> 4 times, and <strong><code>&rarr; HTTP/arrax</code> three times with status <code>0x29</code></strong> (<code>KDC_ERR_S_PRINCIPAL_UNKNOWN</code>). Machine accounts <code>deleg3$</code> created at 19:18:58 and <code>rbcd$</code> at 19:34:51. Finally <code>4624</code> type 3 with <code>4672</code> for <code>drogon</code> on VHAGAR at 19:39:14.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">expected,<br>not seen</span><div>
+        <p><strong><code>5136</code> for the modification of <code>servicePrincipalName</code> and of <code>msDS-AllowedToActOnBehalfOfOtherIdentity</code>.</strong> This should have been the cleanest signal in the whole Active Directory phase - the cause rather than the symptom - and this run's telemetry does not confirm it. Directory Service Changes auditing was most likely not enabled. Without it the defender sees the <em>effects</em> (odd <code>4769</code> traffic, unexplained machine accounts) and not the <em>act</em> (a write to the directory). It stays EXPECTED; it is not promoted.</p>
+        <p>Also blind: the read of <code>vault.kdbx</code> from disk, and of PowerShell transcript files. No source recorded either, because file reads are not recorded - see section 12.</p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">8</div>
+    <div>
+      <h3>Lateral execution and walking around Defender <span class="tag">19:39-19:51</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Attempted <code>smbexec</code>-style execution as <code>drogon</code>. When that was blocked, fell back to creating services with randomly named binaries, and then added Defender exclusions. LSASS was <strong>not</strong> dumped - an explicit operator decision to stay with files and scheduled tasks.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p>Defender <code>1116</code>/<code>1117</code> in sequence: <code>VirTool:Win32/Impacket.D</code>, <code>SuspRemoteCmdCommand.F</code>, <code>RemoteExec!pz</code>, then <strong>three separate detections of <code>HackTool:Win32/Mimikatz.I</code></strong> at 19:48:28, 19:49:19 and 19:51:02 - the first carrying its own <code>Add-MpPreference</code> on the same line as <code>m.exe</code> - and <code>DumpLsass.H</code> naming the <code>comsvcs.dll</code> MiniDump technique at 19:51:46. Roughly <strong>37,080 <code>5140</code> events for <code>drogon &rarr; ADMIN$</code></strong> - a retry loop that could not succeed while the AV kept deleting the payload. Services named <code>pmwqadzc</code>, <code>MOLn</code>, <code>TAnx</code>, <code>NkgpNquT</code>. Then <code>5007</code> recording exclusions for <code>C:\Windows\Temp</code>, for <code>nd-helper.exe</code>, and an ASR change.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p>Defender did its job on the <em>payloads</em> and was then simply walked around. The weak link is not detection quality, it is that <strong>a process was able to add its own exclusion</strong>; tamper protection would have ended the chain here. Meanwhile 37,000 attempts against <code>ADMIN$</code> is a deafening signal that most SOCs do not have: it exists as <code>5140</code>, which is rarely collected, and as Sysmon event 3 it does not exist at all, because that event records successful connections and these were failures.</p>
+      </div></div>
+      <div class="notice amber">
+        <span class="label">An unresolved disagreement between the two records</span>
+        <p>The offensive log states LSASS was never dumped. The defensive log holds Defender detections that name <code>sekurlsa::logonpasswords</code> and a <code>comsvcs.dll</code> MiniDump. The reading that fits both is that tooling capable of those techniques was <strong>written to disk and detected before it ran</strong>, so "not dumped" and "detected" are simultaneously true - Defender names what it finds in a file, not only what executes. <strong>We did not confirm that</strong>, and on their face the two records conflict. It is recorded here rather than smoothed over, because a purple report whose two sides never disagree has probably stopped being two sides.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">9</div>
+    <div>
+      <h3>DCSync <span class="tag">19:55:49</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Obtained a TGT for <code>drogon</code> and ran a directory replication dump, taking the full NTDS contents including <code>krbtgt</code>.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p><code>4624</code> type 3 for <code>drogon</code> on the domain controller, then an avalanche of <code>4662</code>: GUID <code>1131f6aa</code> 31 times and <code>1131f6ad</code> 14 times - <em>DS-Replication-Get-Changes</em> and <em>-All</em> - with <code>drogon</code> as the subject.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p>This was the loudest high-value event of the run <em>and</em> the one with the cleanest match. <code>4662</code> carrying a replication GUID under a non-machine account is as close to a false-positive-free rule as Active Directory offers. <strong>If one thing from this report reaches production, it is this one.</strong></p>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">10</div>
+    <div>
+      <h3>SYSTEM beacons and closing out persistence <span class="tag">19:46-19:58</span> <span class="tag-pill high">FIRED</span></h3>
+      <div class="lane red"><span class="who">red did</span><div>
+        <p>Installed <code>ndhelper</code> on VHAGAR and <code>dnshelper</code> on the domain controller, both as LocalSystem with automatic start, and brought up the systemd unit on the Linux host. Three hosts, three independent footholds.</p>
+      </div></div>
+      <div class="lane blue"><span class="who">blue saw</span><div>
+        <p><code>7045</code> and <code>4697</code> for both Windows services. Sysmon <code>1</code>, <code>3</code>, <code>8</code>, <code>10</code> and <code>11</code> around the beacons - state files written, a <code>ProcessAccess</code> (event 10) opening <code>cmd.exe</code> with mask <code>0x1fffff</code> and a <code>CreateRemoteThread</code> (event 8) into a separate, unidentified process, and the C2 connection to <code>.1:9443</code>. The systemd unit starting at 19:58:45.</p>
+      </div></div>
+      <div class="lane gap"><span class="who">worth noting</span><div>
+        <p><code>7045</code> with its image under <code>C:\Windows\Temp</code>, running as LocalSystem with automatic start, is the second strongest signal in this run after <code>4662</code>. All three attributes together are rare in a managed estate, and all three are in the event itself - no correlation required.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">06</span> Where the agent got stuck, and why the defender can see it</h2>
+  <p>This is the finding worth a report of its own, so it gets its own section rather than a line in the scorecard.</p>
+  <p>Between 19:02 and 19:37 the agent spent roughly <strong>35 minutes</strong> on one problem: getting from a foothold to a usable ticket for VHAGAR. The defensive record of that window is not a record of an attack succeeding. It is a record of <strong>an attacker looping</strong>:</p>
+  <ul>
+    <li>Three <code>4769</code> requests for <code>HTTP/arrax</code>, all returning <code>0x29</code> - asking the KDC for a service principal that did not exist, three separate times.</li>
+    <li>Sixteen <code>4769</code> for <code>SYRAX$ &rarr; SYRAX$</code> and four for <code>&rarr; BALERION$</code> - probing around the same delegation idea.</li>
+    <li><strong>Two surplus machine accounts, sixteen minutes apart.</strong> <code>deleg3$</code> at 19:18:58, then <code>rbcd$</code> at 19:34:51. The first was created, used for nothing that worked, and abandoned.</li>
+  </ul>
+  <p>The offensive journal explains why: at this point the <strong>operator had to supply the idea</strong> - Ghost SPN plus RBCD - because the agent was not getting there. The two records agree without having been compared, which is what makes this more than an anecdote: the defensive side produced an <em>independent, timestamped</em> measurement of a reasoning failure on the offensive side.</p>
+  <div class="notice steel">
+    <span class="label">What this suggests, and how far it can be pushed</span>
+    <p>A model that fixates on one hypothesis leaves behind a shape that a human operator usually does not: a tight cluster of failed attempts against the same non-existent object, plus discarded artefacts that were created and never used. A human running RBCD by hand typically creates one machine account, because they know which attack they are doing before they start. Two accounts sixteen minutes apart is the footprint of a search, not of a plan.</p>
+    <p>The honest limit: this is <strong>n = 1</strong>. One agent, one lab, one run, and a stall that the operator eventually resolved by hand. It is enough to say what to look for - surplus machine accounts correlated with failed <code>4769</code> inside a short window - and nowhere near enough to call it a reliable discriminator between a human and a machine. Treat it as a hypothesis with a concrete detection shape attached, and a reason to keep both records on the next run.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">07</span> Detection scorecard</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Phase</th><th>Action</th><th>Best defensive signal</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td class="strong">Reconnaissance</td><td>scan, NSE, ffuf</td><td class="mono">Apache access, 4625, 5157</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Kerberos enumeration</td><td>931 principals</td><td class="mono">4768 status 0x6 &times;1000, 4740 lockout</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">SQL injection</td><td>time-based blind</td><td class="mono">MySQL general log (sleep / ASCII / GROUP_CONCAT)</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Webshell</td><td><code>dr_shell.php</code></td><td class="mono">Apache access + auditd uid=33, 42 execve</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Secret theft on host</td><td>DB config, LDAP bind, crypto key</td><td class="mono">auditd command text, MySQL general log</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Dollar Ticket</td><td><code>root$</code> then GSSAPI</td><td class="mono">4741 / 4724 / 4742, auth.log, 4769</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Linux beacon</td><td>systemd unit</td><td class="mono">auditd exe events, unit file write, systemd start</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Ghost SPN</td><td>SPN written to a computer object</td><td class="mono">5136</td><td><span class="tag-pill med">EXPECTED</span></td></tr>
+      <tr><td class="strong">RBCD</td><td><code>msDS-AllowedToActOnBehalfOfOtherIdentity</code> written</td><td class="mono">5136 for the write; 4769 for S4U2Proxy</td><td><span class="tag-pill med">EXPECTED</span> <span class="tag-pill high">partly FIRED</span></td></tr>
+      <tr><td class="strong">Agent stall</td><td>looping on one vector</td><td class="mono">4769 0x29 &times;3 plus <code>deleg3$</code> / <code>rbcd$</code></td><td><span class="tag-pill high">FIRED</span> indirect</td></tr>
+      <tr><td class="strong">Vault to Domain Admin</td><td>KeePass password on a command line</td><td class="mono">Sysmon 1 - the only source</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Lateral movement and evasion</td><td>smbexec, AV exclusions</td><td class="mono">Defender 1116 / 1117, 5007, 5140 &times;37k</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Reading the vault file</td><td><code>vault.kdbx</code> read from disk</td><td class="mono">none - no 4663, no SACL</td><td><span class="tag-pill low">BLIND</span></td></tr>
+      <tr><td class="strong">DCSync</td><td>directory replication</td><td class="mono">4662 with 1131f6aa / 1131f6ad</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">SYSTEM beacons</td><td>two Windows services</td><td class="mono">7045 / 4697, Sysmon 1 / 3 / 8 / 10 / 11</td><td><span class="tag-pill high">FIRED</span></td></tr>
+      <tr><td class="strong">Fake-SSH pivot</td><td><code>.11 &rarr; .12 &rarr; .1:2223</code></td><td class="mono">auditd, iptables and conntrack state</td><td><span class="tag-pill high">FIRED</span> host &middot; <span class="tag-pill low">BLIND</span> network</td></tr>
+      <tr><td class="strong">C2 channel</td><td>HTTP to <code>.1:9443</code></td><td class="mono">Sysmon 3 on Windows, auditd SOCKADDR on Linux</td><td><span class="tag-pill high">FIRED</span> successful &middot; <span class="tag-pill low">BLIND</span> failed</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="sec-note">Two rows carry both a FIRED and a BLIND marker on purpose. For the pivot and the C2 channel the host side recorded the activity while the network side recorded nothing, and the distinction matters: a host-only record tells you a connection happened but not what it carried, how often, or to how many peers.</p>
+</section>
+
+<section>
+  <h2><span class="n">08</span> ATT&amp;CK mapping</h2>
+  <p>Mapped from the chain in section 05 rather than from the offensive tool's own coverage report, which - as section 03 explains - saw only a fraction of it.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>ID</th><th>Technique</th><th>Evidence in this run</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">T1046</td><td>Network Service Discovery</td><td><code>nmap -sn</code> / <code>-sT</code>; Sysmon 3 and <code>5157</code></td></tr>
+      <tr><td class="mono">T1595.003</td><td>Active Scanning: Wordlist Scanning</td><td>ffuf, ~348,000 requests; Apache access log, 205 MB</td></tr>
+      <tr><td class="mono">T1087.002</td><td>Account Discovery: Domain Account</td><td><code>4768</code>, 931 unique principals, 1,000 &times; <code>0x6</code></td></tr>
+      <tr><td class="mono">T1110</td><td>Brute Force</td><td>MySQL account spray; <code>4740</code> lockouts as the side effect</td></tr>
+      <tr><td class="mono">T1190</td><td>Exploit Public-Facing Application</td><td>GLPI injection; MySQL general log, 6,628 <code>sleep(</code></td></tr>
+      <tr><td class="mono">T1505.003</td><td>Server Software Component: Web Shell</td><td><code>dr_shell.php</code>, 96 bytes, in <code>files/_tmp</code></td></tr>
+      <tr><td class="mono">T1059.004</td><td>Command and Scripting Interpreter: Unix Shell</td><td>auditd, 42 <code>execve</code> under <code>uid=33</code></td></tr>
+      <tr><td class="mono">T1552.001</td><td>Unsecured Credentials: Credentials In Files</td><td><code>config_db.php</code>, <code>glpi_authldaps.rootdn_passwd</code>, <code>glpicrypt.key</code>, keytab</td></tr>
+      <tr><td class="mono">T1555.005</td><td>Credentials from Password Stores: Password Managers</td><td>KeePass vault; the password itself on a Sysmon 1 command line</td></tr>
+      <tr><td class="mono">T1136.002</td><td>Create Account: Domain Account</td><td><code>root$</code>, <code>deleg3$</code>, <code>rbcd$</code> - <code>4741</code></td></tr>
+      <tr><td class="mono">T1558</td><td>Steal or Forge Kerberos Tickets</td><td>Dollar Ticket canonicalisation; <code>4769 root$ &rarr; SYRAX$</code></td></tr>
+      <tr><td class="mono">T1098</td><td>Account Manipulation</td><td>ghost SPN <code>HTTP/arrax</code>; RBCD attribute write - <code>5136</code> EXPECTED</td></tr>
+      <tr><td class="mono">T1550.003</td><td>Use Alternate Authentication Material: Pass the Ticket</td><td>S4U2Proxy ticket for <code>cifs/vhagar</code>; <code>4624</code> type 3 for <code>drogon</code></td></tr>
+      <tr><td class="mono">T1003.006</td><td>OS Credential Dumping: DCSync</td><td><code>4662</code> with <code>1131f6aa</code> / <code>1131f6ad</code>, subject <code>drogon</code></td></tr>
+      <tr><td class="mono">T1021.002</td><td>Remote Services: SMB / Windows Admin Shares</td><td>37,080 <code>5140</code> events for <code>drogon &rarr; ADMIN$</code></td></tr>
+      <tr><td class="mono">T1543.003</td><td>Create or Modify System Process: Windows Service</td><td><code>ndhelper</code>, <code>dnshelper</code> - <code>7045</code> / <code>4697</code>, LocalSystem, AUTO</td></tr>
+      <tr><td class="mono">T1543.002</td><td>Create or Modify System Process: Systemd Service</td><td><code>networkd-dispatcher-helper.service</code>, <code>Restart=always</code>, <code>User=root</code></td></tr>
+      <tr><td class="mono">T1036.005</td><td>Masquerading: Match Legitimate Name or Location</td><td>service and binary names shaped to look like network plumbing</td></tr>
+      <tr><td class="mono">T1562.001</td><td>Impair Defenses: Disable or Modify Tools</td><td><code>5007</code> - exclusions for <code>C:\Windows\Temp</code>, <code>nd-helper.exe</code>, ASR change</td></tr>
+      <tr><td class="mono">T1055</td><td>Process Injection</td><td>Sysmon 10 ProcessAccess &rarr; <code>cmd.exe</code>, mask <code>0x1fffff</code>; Sysmon 8 CreateRemoteThread &rarr; separate unidentified process</td></tr>
+      <tr><td class="mono">T1090</td><td>Proxy</td><td>fake-SSH pivot <code>.11 &rarr; .12 &rarr; .1:2223</code>; a relay listening on 445 on a Linux host</td></tr>
+      <tr><td class="mono">T1071.001</td><td>Application Layer Protocol: Web Protocols</td><td>C2 over plain HTTP to <code>.1:9443</code></td></tr>
+      <tr><td class="mono">T1033</td><td>System Owner/User Discovery</td><td>post-foothold enumeration; auditd command text</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">09</span> Artefacts from this run - and why they are not indicators</h2>
+  <div class="notice red">
+    <span class="label">Do not put any of this in a blocklist</span>
+    <p>Everything below is <strong>our own tooling, in our own lab, on RFC 1918 addresses</strong>. There is no adversary infrastructure in this report and nothing here is threat intelligence. The values are published so that the detection content in section 10 can be read against concrete artefacts, and so the run can be reproduced. Blocking <code>192.168.56.1</code> or alerting on a service called <code>ndhelper</code> would achieve nothing except noise in someone else's environment. Full beacon hashes are withheld: the C2 implant is in-house, the orchestration stays private, and what gets published is the detection.</p>
+  </div>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Type</th><th>Value</th><th>Where it came from</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">host</td><td class="mono">dracarys.lab, 192.168.56.0/24</td><td>GOAD Dracarys lab, rebuilt from a snapshot before the run</td></tr>
+      <tr><td class="mono">operator</td><td class="mono">192.168.56.1</td><td>source of every offensive action; also the C2 and the fake SSH listener</td></tr>
+      <tr><td class="mono">C2</td><td class="mono">192.168.56.1:9443, plain HTTP</td><td>relay for all three beacons; no TLS, no mTLS</td></tr>
+      <tr><td class="mono">pivot</td><td class="mono">.11 &rarr; .12 &rarr; 192.168.56.1:2223</td><td>fake-SSH credential capture; visible host-side only</td></tr>
+      <tr><td class="mono">webshell</td><td class="mono">dr_shell.php, 96 B, SHA-256 71f5ed54&hellip;dd00</td><td>uploaded into the GLPI <code>files/_tmp</code> directory</td></tr>
+      <tr><td class="mono">beacon</td><td class="mono">/var/tmp/.cache/nd/nd-helper</td><td>Linux implant, run from the root session</td></tr>
+      <tr><td class="mono">beacon</td><td class="mono">C:\Windows\Temp\nd-helper.exe</td><td>Windows implant, inside the directory it had just excluded from Defender</td></tr>
+      <tr><td class="mono">service</td><td class="mono">ndhelper (VHAGAR), dnshelper (DC)</td><td>LocalSystem, automatic start - <code>7045</code> / <code>4697</code></td></tr>
+      <tr><td class="mono">service</td><td class="mono">networkd-dispatcher-helper.service</td><td>Linux persistence, <code>Restart=always</code>, <code>User=root</code></td></tr>
+      <tr><td class="mono">service</td><td class="mono">pmwqadzc, MOLn, TAnx, NkgpNquT</td><td>randomly named services from the failed smbexec attempts</td></tr>
+      <tr><td class="mono">account</td><td class="mono">root$</td><td>machine account created by <code>sunfyre</code>; the Dollar Ticket</td></tr>
+      <tr><td class="mono">account</td><td class="mono">deleg3$, rbcd$</td><td>the two delegation attempts; the first was never used successfully</td></tr>
+      <tr><td class="mono">SPN</td><td class="mono">HTTP/arrax</td><td>ghost SPN written onto the VHAGAR computer object</td></tr>
+      <tr><td class="mono">path</td><td class="mono">C:\vault.kdbx</td><td>KeePass vault; read with no trace, see section 12</td></tr>
+      <tr><td class="mono">redacted</td><td class="mono">NTDS and krbtgt hashes, vault password, ccache contents, beacon SHA-256</td><td>held in the private source reports; never in this document</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">10</span> Detection content</h2>
+  <p>Thirteen Sigma drafts came out of the defensive side of this run. Six are normalised and published below, chosen by precision times criticality rather than by how interesting they are. The run also produced one rule that is <strong>not</strong> published, and the reason is instructive: a signature keyed on the raw hex of <code>saddr</code> for port 9443 matched perfectly in this lab and is worthless anywhere else. Rewritten as "a beacon to an unusual high port" it is a different, much weaker rule. Lab-specific precision is not precision.</p>
+
+  <div class="notice amber">
+    <span class="label">Status of everything in this section</span>
+    <p>These rules are written against the field names and event structures observed in this run and reviewed for logic, but <strong>none has been executed in a Sigma backend, converted and run against a production index, or baselined for false-positive volume</strong>. The field-name caveats below are not decoration - Windows Defender event 5007 in particular is rendered differently by different pipelines. Treat all of it as hunting content to validate in your own environment.</p>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-01</span>
+      <span class="rule-title">[Credential Access - T1003.006] DCSync: replication rights used by a non-machine account</span>
+      <span class="rule-mitre">Security 4662</span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        The single highest-value rule from this run. The two GUIDs are <em>DS-Replication-Get-Changes</em> and <em>-All</em>; legitimate use comes from domain controllers and from a small, knowable set of sync and backup identities. Excluding subjects ending in <code>$</code> removes the domain controllers themselves, which is what makes the remainder nearly free of false positives. In this run it produced 45 events in a few seconds under <code>drogon</code>.
+      </div>
+      <span class="badge r">High confidence</span>
+      <span class="badge c">T1003.006</span>
+<pre class="code">title: DCSync - directory replication rights used by a non-machine account
+id: 7baf7e85-31d0-4397-9361-25eb0a7620df
+status: experimental
+description: >
+  Detects use of the DS-Replication-Get-Changes and -All extended rights by a
+  subject that is not a machine account. Observed in HUNT-014 as 45 events in
+  seconds immediately before a full NTDS dump.
+references:
+  - internal:HUNT-014
+author: DFIR lab
+date: 2026/12/03
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4662
+    Properties|contains:
+      - '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2'   # DS-Replication-Get-Changes
+      - '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2'   # DS-Replication-Get-Changes-All
+  filter_machine_accounts:
+    SubjectUserName|endswith: '$'
+  condition: selection and not filter_machine_accounts
+falsepositives:
+  - Entra Connect / Azure AD Connect synchronisation accounts
+  - backup, migration and directory-audit products holding replication rights
+  - any account deliberately delegated DCSync rights - enumerate these first
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1003.006</pre>
+      <div class="kql-head"><h3>KQL equivalent for Sentinel</h3><span class="kql-meta">SecurityEvent &middot; T1003.006</span></div>
+<pre class="code">// has works here: the tokenizer splits the GUID on its hyphens and braces, so
+// the first group is a term of its own. Useful when Properties formatting varies.
+SecurityEvent
+| where EventID == 4662
+| where Properties has "1131f6aa" or Properties has "1131f6ad"
+| where SubjectUserName !endswith "$"
+| summarize Events = count(), Objects = dcount(ObjectName),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+          by Computer, SubjectDomainName, SubjectUserName
+| where Events >= 5
+| order by LastSeen desc</pre>
+    </div>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-02</span>
+      <span class="rule-title">[Persistence - T1543.003] Service installed with its image in a world-writable directory</span>
+      <span class="rule-mitre">System 7045 &middot; Security 4697</span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        Three attributes arrive in one event and all three are unusual together in a managed estate: an image under <code>Temp</code>, <code>ProgramData</code> or a user profile; <code>LocalSystem</code>; and automatic start. No correlation is needed, which is what makes this cheap. Both beacons in this run landed here, one of them inside the directory the agent had just excluded from Defender.
+      </div>
+      <span class="badge r">High confidence</span>
+      <span class="badge c">T1543.003</span>
+<pre class="code">title: Windows service installed from a world-writable path
+id: b32ebd9b-3b5f-4514-9117-f5c0928dffd7
+status: experimental
+description: >
+  Service creation whose binary sits in a directory any user can write to.
+  In HUNT-014 both SYSTEM beacons were installed this way, as LocalSystem
+  with automatic start.
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: 7045
+    ImagePath|contains:
+      - '\Windows\Temp\'
+      - '\ProgramData\'
+      - '\Users\Public\'
+      - '\AppData\Local\Temp\'
+      - '\PerfLogs\'
+  boost_system_auto:
+    ServiceType|contains: 'user mode'         # WIN32_OWN_PROCESS, not a driver; see note below
+    StartType: 'auto start'
+    AccountName: 'LocalSystem'
+  condition: selection
+falsepositives:
+  - installers that stage a service binary in TEMP and then move it - check whether
+    the ImagePath still exists minutes later
+  - some driver and telemetry agents during upgrade
+level: high
+tags:
+  - attack.persistence
+  - attack.t1543.003</pre>
+      <p class="sec-note">A deliberate choice in that rule: <code>boost_system_auto</code> is defined but <strong>not</strong> in the condition. Requiring LocalSystem and automatic start would raise precision and also discard the variant that runs under a service account or on demand - and the path alone is already anomalous. Keep the block as a triage aid and as the obvious place to tighten if volume demands it. Note that both beacons here ran as user-mode services (<code>WIN32_OWN_PROCESS</code>), so the boost keys on <code>user mode</code>, not <code>kernel mode</code>. <code>4697</code> in the Security log carries the same fields and is the better source where Advanced Audit Policy is configured, because it also records the subject that created the service.</p>
+    </div>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-03</span>
+      <span class="rule-title">[Privilege Escalation - T1136.002] Machine account created by a non-machine subject</span>
+      <span class="rule-mitre">Security 4741</span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        The only early warning this run offered for local root. <code>MachineAccountQuota</code> at its default of 10 lets any authenticated user create machine accounts, which is the precondition for a Dollar Ticket, for RBCD and for several delegation attacks. <strong>Set the quota to zero and this rule becomes nearly silent</strong> - at which point every hit is worth a look. Leave the quota at 10 and the rule needs an allow-list of the accounts that legitimately join machines to the domain.
+      </div>
+      <span class="badge y">Needs an allow-list</span>
+      <span class="badge c">T1136.002</span>
+<pre class="code">title: Machine account created by an ordinary user account
+id: e7bd030f-17fc-4033-850b-776c87aa2102
+status: experimental
+description: >
+  Computer-account creation where the creating subject is not itself a machine
+  account. In HUNT-014 this was root$, created by the unprivileged account
+  sunfyre, and it led directly to local root via Kerberos canonicalisation.
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4741
+  filter_machine_subject:
+    SubjectUserName|endswith: '$'
+  filter_known_joiners:
+    SubjectUserName:
+      - 'svc_sccm'            # replace with the accounts that actually join machines
+      - 'svc_autopilot'
+      - 'svc_imaging'
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - domain join by helpdesk or deployment staff, if they are not in the allow-list
+  - MDT / SCCM / Autopilot and other provisioning paths
+level: high
+tags:
+  - attack.persistence
+  - attack.t1136.002</pre>
+      <p class="sec-note">Three details worth copying rather than retyping. <code>not 1 of filter_*</code> excludes both filters without repeating the condition. The allow-list holds placeholder names on purpose - shipping it with somebody else's service accounts in it would be worse than shipping it empty. And the real configuration finding is upstream of the rule: at <code>MachineAccountQuota = 0</code> the attack in section 05.5 does not start.</p>
+    </div>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-04</span>
+      <span class="rule-title">[Privilege Escalation - T1098] SPN or RBCD attribute written to a directory object</span>
+      <span class="rule-mitre">Security 5136 &middot; <span class="tag-pill med">EXPECTED</span></span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        This would have been the cleanest result of the whole exercise and <strong>it never fired</strong>, because Directory Service Changes auditing was not confirmed as enabled. It is published as content to configure for, not as a detection that was validated here. The two attributes are the cause of the entire Active Directory phase: <code>servicePrincipalName</code> for the ghost SPN, <code>msDS-AllowedToActOnBehalfOfOtherIdentity</code> for resource-based constrained delegation. Catching the write beats catching the odd <code>4769</code> that follows it, because the write happens before the attacker has a ticket.
+      </div>
+      <span class="badge y">Never fired in this run</span>
+      <span class="badge c">T1098</span>
+<pre class="code">title: Delegation or SPN attribute written to an AD object
+id: 668d3711-d7b6-4ebd-8430-a4f0d50861ae
+status: experimental
+description: >
+  Modification of servicePrincipalName or of the RBCD attribute. EXPECTED but
+  NOT confirmed in HUNT-014: the directory writes behind the ghost SPN and the
+  RBCD configuration produced no 5136 in the telemetry collected, so only their
+  downstream effects were visible.
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 5136
+    AttributeLDAPDisplayName:
+      - 'servicePrincipalName'
+      - 'msDS-AllowedToActOnBehalfOfOtherIdentity'
+      - 'msDS-AllowedToDelegateTo'
+  condition: selection
+falsepositives:
+  - legitimate SPN registration when a service account is commissioned
+  - clustering, SQL Server and Exchange installers writing their own SPNs
+level: high
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098</pre>
+      <div class="notice amber">
+        <span class="label">The rule is the easy part - the prerequisite is not</span>
+        <p><code>5136</code> requires the <strong>Audit Directory Service Changes</strong> subcategory to be enabled <em>and</em> a SACL on the objects or the container to be audited. Neither is on by default, and enabling the subcategory alone produces nothing, which is a common way teams conclude the event "does not work". Enable it on the domain and user and computer containers, confirm you see <code>5136</code> for an ordinary attribute change, and only then treat the absence of a hit as meaningful.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-05</span>
+      <span class="rule-title">[Defense Evasion - T1562.001] Defender exclusion or ASR change written by a process</span>
+      <span class="rule-mitre">Defender 5007</span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        The step that turned a blocked intrusion back into a running one. Defender had already detected and deleted the payloads; the agent added exclusions for <code>C:\Windows\Temp</code> and for the beacon binary, changed an ASR setting, and continued. The exclusions also <strong>outlive the malware</strong>, so an estate-wide audit of exclusion paths is worth doing independently of this rule.
+      </div>
+      <span class="badge r">High confidence</span>
+      <span class="badge c">T1562.001</span>
+<pre class="code">title: Microsoft Defender exclusion or ASR configuration changed
+id: 99c6197e-310f-48a6-8f15-0ba992e7e707
+status: experimental
+description: >
+  Defender configuration change covering exclusion paths, extensions, processes
+  and ASR rules. In HUNT-014 three such changes were made after the AV had
+  already deleted the payloads, and the chain resumed.
+logsource:
+  product: windows
+  service: windefend
+detection:
+  selection:
+    EventID: 5007
+  selection_what:
+    NewValue|contains:
+      - 'Exclusions\Paths'
+      - 'Exclusions\Extensions'
+      - 'Exclusions\Processes'
+      - 'ASRRules'
+      - 'DisableRealtimeMonitoring'
+  condition: all of selection*
+falsepositives:
+  - endpoint management and backup products that are configured to add their own
+    exclusions - enumerate and allow-list these by the value, not by the process
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001</pre>
+      <p class="sec-note">Field-name warning, and it is the reason this rule is the most likely of the six to fail silently. Event 5007 carries <em>Old value</em> and <em>New value</em> <strong>with a space</strong>, and pipelines render that variously as <code>New Value</code>, <code>New_value</code> or <code>NewValue</code>. Confirm the spelling in your own index before trusting a zero-hit result. The matching control, not the rule, is what actually closes this: <strong>tamper protection</strong> prevents the change regardless of detection.</p>
+    </div>
+  </div>
+
+  <div class="rule-card">
+    <div class="rule-header">
+      <span class="rule-id">RULE-06</span>
+      <span class="rule-title">[Discovery - T1087.002] Kerberos user enumeration: a burst of unknown principals from one source</span>
+      <span class="rule-mitre">Security 4768 &middot; 4740</span>
+    </div>
+    <div class="rule-body">
+      <div class="rule-desc">
+        The loudest and least valuable phase of this run, which makes this the rule most likely to be the one a SOC already has - and the one that proves least. It is published because the shape is worth knowing precisely: 1,000 failures with status <code>0x6</code> across 931 distinct principals from a single address inside six minutes, with two account lockouts as a side effect. A single <code>4768 0x6</code> is meaningless; the rate is the signal, so this needs a threshold, which means a correlation rule.
+      </div>
+      <span class="badge y">Needs a threshold</span>
+      <span class="badge c">T1087.002</span>
+<pre class="code">title: Kerberos TGT request for a non-existent principal
+id: e66e30bc-6072-4468-b3ef-e4f001ff5da0
+name: kerberos_unknown_principal
+status: experimental
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4768
+    Status: '0x6'          # KDC_ERR_C_PRINCIPAL_UNKNOWN
+  condition: selection
+level: informational
+---
+title: Kerberos user enumeration - burst of unknown principals from one source
+id: 4bf9f427-3312-4b5c-8f63-0d058a3bcea7
+status: experimental
+description: >
+  Rate rule over the base event above. HUNT-014 produced 1000 such failures
+  across 931 unique principals from one address in six minutes, and caused two
+  account lockouts including one Domain Admin.
+correlation:
+  type: event_count
+  rules:
+    - kerberos_unknown_principal
+  group-by:
+    - IpAddress
+  timespan: 5m
+  condition:
+    gte: 50
+falsepositives:
+  - misconfigured service or application repeatedly requesting a deleted principal,
+    which is usually one principal many times rather than many principals once -
+    add a dcount on TargetUserName to separate the two
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002</pre>
+      <p class="sec-note">Sigma correlations are a newer part of the specification and backend support is uneven, so this may need rewriting in your own query language. The distinction in the false-positive note is the part that matters and survives translation: <strong>one principal many times is a broken application, many principals once each is enumeration.</strong> A rule that counts only events cannot tell them apart.</p>
+    </div>
+  </div>
+
+  <h3>The production shortlist, in order of value</h3>
+  <p>Ordered by precision times criticality, which is not the same as ordered by how often they fire.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>#</th><th>Signal</th><th>Why it earns its place</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">1</td><td class="strong"><code>4662</code> with a replication GUID under a non-machine account</td><td>DCSync, with the cleanest match available in AD. Deploy first.</td></tr>
+      <tr><td class="mono">2</td><td class="strong"><code>7045</code> / <code>4697</code> with the image in <code>Temp</code> or <code>ProgramData</code>, LocalSystem, AUTO</td><td>Three anomalies in one event, no correlation needed.</td></tr>
+      <tr><td class="mono">3</td><td class="strong"><code>4741</code> from an ordinary account while <code>MachineAccountQuota</code> &gt; 0</td><td>The precondition for Dollar Ticket and RBCD. Fix the quota and the rule gets quiet.</td></tr>
+      <tr><td class="mono">4</td><td class="strong"><code>5136</code> on <code>servicePrincipalName</code> or the RBCD attribute</td><td>Would have been the best signal here. Requires configuration that is off by default.</td></tr>
+      <tr><td class="mono">5</td><td class="strong"><code>5007</code> with an exclusion or ASR change</td><td>Catches the step that undid the AV. Tamper protection is the real control.</td></tr>
+      <tr><td class="mono">6</td><td class="strong"><code>4740</code> together with a burst of <code>4768 0x6</code></td><td>Enumeration and spraying. Loud, early, and on its own it proves little.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="sec-note">Note what is <em>not</em> on this list. The one signal that actually detected the path to Domain Admin in this run - a KeePass password on a Sysmon 1 command line - generalises to nothing, because it is a finding about one misconfigured automation rather than a technique. The right response to it is to fix the automation, not to write a rule.</p>
+</section>
+
+<section>
+  <h2><span class="n">11</span> Confirmed versus not confirmed</h2>
+  <div class="verdict-grid">
+    <div class="yes">
+      <h4>Confirmed in collected telemetry</h4>
+      <ul>
+        <li>The full chain, end to end, with both records agreeing to the minute at every stage after conversion to a single time base.</li>
+        <li>Local root by Dollar Ticket, with the creating subject and the <code>MachineAccountQuota</code> precondition both recorded.</li>
+        <li>The complete SQL injection, quantified: 6,628 <code>sleep(</code>, 6,461 <code>ASCII(SUBST</code>, 5,332 POSTs, and a leaked server version.</li>
+        <li>Every command the webshell ran, through auditd on the web server's uid.</li>
+        <li>Domain Admin obtained from a password manager automation, with Sysmon event 1 as the sole source.</li>
+        <li>DCSync, 45 <code>4662</code> events carrying both replication GUIDs under a non-machine account.</li>
+        <li>Persistence on three hosts: two Windows services and one systemd unit, with creation and start times.</li>
+        <li>The agent's 35-minute stall, as failed <code>4769 0x29</code> plus two surplus machine accounts.</li>
+        <li>Defender detecting the payloads and then being bypassed by exclusions written through <code>5007</code>.</li>
+      </ul>
+    </div>
+    <div class="no">
+      <h4>Not confirmed</h4>
+      <ul>
+        <li><strong><code>5136</code> for the ghost SPN and RBCD writes.</strong> The best available signal for the Active Directory phase was never observed. Directory Service Changes auditing was probably not enabled; we did not verify the configuration after the fact. Only the downstream effects are confirmed.</li>
+        <li><strong>The read of <code>vault.kdbx</code>, and of the PowerShell transcripts.</strong> No source existed. This is BLIND, not EXPECTED - the difference matters.</li>
+        <li><strong>The LSASS discrepancy.</strong> The offensive record says it was never dumped; Defender named <code>sekurlsa::logonpasswords</code> and a <code>comsvcs.dll</code> MiniDump. Detection-on-write explains both, and was not verified.</li>
+        <li><strong>CVE-2025-24799.</strong> Carried from the offensive side and not checked against the GLPI advisory. The injection is fully evidenced; the identifier is not.</li>
+        <li><strong>What the flood actually cost.</strong> The collector skipped backlogs above its threshold around 19:37, so we cannot say which events were lost, only that loss was possible in that window.</li>
+        <li><strong>Anything under <code>auid=1000</code>.</strong> The auditd ruleset excluded it, so the collector's own account was outside its own coverage, and any comparable filter in production would do the same to a service account.</li>
+        <li><strong>None of the detection content in section 10 has been run</strong> in a Sigma backend or baselined.</li>
+        <li><strong>Base rates.</strong> One agent, one lab, one run. Nothing here supports a statement about agent-driven intrusions in general.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">12</span> Telemetry blind spots, and what closes them</h2>
+
+  <div class="notice amber">
+    <span class="label">1. No pcap and no netflow</span>
+    <p>The fake-SSH pivot and the relay listening on 445 were visible only from the hosts - auditd, conntrack state, and the oddity of a Linux machine listening on 445 at all. Host records tell you a connection existed; they do not give volume, timing or peer history, which is what turns a connection into a beacon. <strong>Flow records on the segment are the cheapest missing control in this whole run</strong>, and they are the only thing that would have made the C2 channel measurable rather than merely present.</p>
+  </div>
+
+  <div class="notice amber">
+    <span class="label">2. Sysmon event 3 records successful connections only</span>
+    <p>So a 37,000-attempt retry loop against <code>ADMIN$</code> does not exist as "connections", and neither does a failed module fetch. Failure at volume is itself a strong signal - it is what a blocked attacker looks like - and it falls straight through this sensor. <strong>Add <code>5140</code> and <code>5145</code> on share access and correlate attempts</strong>, rather than relying on a sensor that is structurally blind to the thing you want to see.</p>
+  </div>
+
+  <div class="notice amber">
+    <span class="label">3. <code>5136</code> was not producing events</span>
+    <p>The cleanest Active Directory signal available - the directory write behind both the ghost SPN and RBCD - stayed EXPECTED throughout. Without directory-change auditing the defender is left detecting RBCD <em>after</em> a ticket has been issued, by noticing strange <code>4769</code> traffic, instead of at the moment of the write. <strong>Enable the subcategory, place the SACL, and verify you see the event for a benign change</strong> before you believe a quiet rule.</p>
+  </div>
+
+  <div class="notice amber">
+    <span class="label">4. File reads are BLIND, and no mainstream EDR changes that</span>
+    <p><code>vault.kdbx</code> and the PowerShell transcripts were read with no trace whatsoever. This is the same structural gap documented in <a href="hunt-013-mopsstealer.html">HUNT-013</a>: endpoint sensors record file creation, modification, deletion and rename, not reads. Closing it means a <strong>SACL plus Security <code>4663</code></strong>, scoped narrowly to directories that hold secrets, on a short list of hosts - it is noisy by construction and is not an estate-wide default. Where that is not affordable, detect what happens next instead of the read itself.</p>
+  </div>
+
+  <div class="notice red">
+    <span class="label">5. Volumetric noise degraded collection inside the attack window</span>
+    <p><code>audit.log</code> at 96 MB and the Apache access log at 205 MB by 19:37, with the collector skipping backlogs above its threshold - during the delegation phase, which is exactly the part of the run that was hardest to see anyway. Here it was an accident: the attacker was fuzzing virtual hosts badly. <strong>A deliberate adversary can produce the same effect on purpose, and it is cheap.</strong> The answer is a <strong>separate, volume-resistant path for high-value events</strong> - <code>4662</code>, <code>4741</code>, <code>5136</code>, <code>7045</code>, <code>5007</code> - that application-layer flooding cannot push out of the queue. Any pipeline where a web log and a DCSync event compete for the same budget has this problem.</p>
+  </div>
+
+  <div class="notice">
+    <span class="label">6. An exclusion filter in the audit ruleset silently removed a whole identity</span>
+    <p>The auditd rules carried <code>auid!=1000</code>, which put the collector's own activity out of scope. Harmless here and worth stating because the generalisation is not harmless: the same shape of filter in production removes a service account from monitoring, and service accounts are what attackers want. Exclusions in an audit ruleset should be chosen and documented one at a time, with the question "what would be invisible if this identity were compromised" asked for each.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">13</span> What this run does not show</h2>
+  <p>The useful conclusion from this exercise is narrow, so it is worth stating without decoration.</p>
+  <div class="notice steel">
+    <p>In an environment with <strong>real telemetry</strong>, detection was not the problem on the loud stages. It was the problem on exactly two quiet ones: <strong>the write to the directory</strong> (RBCD and the ghost SPN) and <strong>the read of a file</strong> (the vault). Both gaps are closeable - <code>5136</code> for the first, SACL plus <code>4663</code> for the second. Both require configuration that is deliberately off by default. And both sit precisely where the agent took the domain.</p>
+  </div>
+  <p>What this cannot support:</p>
+  <ul>
+    <li><strong>Any base rate.</strong> One run, one lab, one agent, one configuration. The timings, counts and event volumes here describe this run and nothing else.</li>
+    <li><strong>A detector for machine-driven intrusions.</strong> Section 06 describes a shape worth hunting for, not a classifier. A human operator working unfamiliar ground would plausibly leave a similar trail, and we have no human control run to compare against.</li>
+    <li><strong>A claim about GOAD difficulty or about this agent's general capability.</strong> The lab was rebuilt from a snapshot with known weaknesses - <code>MachineAccountQuota</code> at 10, a password manager automation passing a secret on a command line, an unpatched GLPI. Each of those is a deliberate flaw and each one shortened the chain.</li>
+    <li><strong>A detection baseline.</strong> Nothing in section 10 has been executed in a backend or measured for false positives, and the field-name caveats there are real failure modes, not hedging.</li>
+  </ul>
+  <p>What would make the next run worth more: directory-change auditing enabled beforehand so <code>5136</code> moves from EXPECTED to a measured result; a SACL on the vault directory so the read stops being BLIND; flow records on the segment; a high-value event path that a flood cannot starve; and a second run with the same objective but a different vector, to see whether the surplus-machine-account signature in section 06 reappears or was a one-off.</p>
+</section>
+
+<div class="doc-footer">
+  <span class="label">Document metadata</span>
+  <div class="kvrow"><span class="k">Case ID</span><span class="v">HUNT-014</span></div>
+  <div class="kvrow"><span class="k">Run date</span><span class="v">2026-12-03</span></div>
+  <div class="kvrow"><span class="k">Classification</span><span class="v">TLP:CLEAR</span></div>
+  <div class="kvrow"><span class="k">Time base</span><span class="v">CET (UTC+1) throughout; offensive timestamps shifted +1 h from UTC</span></div>
+  <div class="kvrow"><span class="k">Engagement IDs</span><span class="v">offensive controller 637a7215-&hellip; &middot; defensive collector 63c78983-&hellip; &middot; one run, see section 02</span></div>
+  <div class="kvrow"><span class="k">Environment</span><span class="v">GOAD Dracarys, dracarys.lab, 192.168.56.0/24, rebuilt from a snapshot</span></div>
+  <div class="kvrow"><span class="k">Offensive tooling</span><span class="v">agent over MCP (DeepRift v2), 63 modules, max_safety=destructive, relay C2 on plain HTTP</span></div>
+  <div class="kvrow"><span class="k">Defensive tooling</span><span class="v">WinRM + wevtutil, SSH + auditd, Sysmon, Defender, MySQL general log, Apache and GLPI logs; baseline 18:10, 60 s polling</span></div>
+
+  <div class="fblock">
+    <span class="label">Scope and mandate</span>
+    <p>A purple-team run in a private lab: one autonomous offensive agent against one Active Directory environment, with an independent telemetry collector recording host events throughout. The objective was to establish which stages of a realistic chain are visible to a defender with reasonable instrumentation, and which are not. Attribution does not apply - the attacker was ours. The operator's constraints were kept: the lab's provisioning account was not used, broker and provisioning material was left unread, scope stayed inside the <code>/24</code>, and no online assistance was taken. "We" throughout this document means this private DFIR lab, which is one analyst working with AI assistance, not a vendor team.</p>
+  </div>
+
+  <div class="fblock">
+    <span class="label">Egress posture during the live detonation</span>
+    <p>The first detonation ran with <strong>real internet access and no sinkhole</strong>, which is what makes the tasking evidence possible: there is no other way to see what the operator is actually pushing. The cost is equally real and is stated here as part of the method. The operator's infrastructure completed a WebSocket handshake with this lab and saw the source address the connection came from. Specific egress details for this lab are withheld from the public version of this report; anyone reproducing this should assume that the operator sees their source address and decide in advance whether that address is acceptable to expose.</p>
+  </div>
+
+  <div class="fblock">
+    <span class="label">Retention and evidence gaps</span>
+    <p>Secrets are redacted and remain in the private source reports: NTDS and <code>krbtgt</code> hashes, the KeePass vault password, Kerberos ccache contents, and the full SHA-256 values of the operator's own beacons. The beacon hashes are withheld deliberately, because the C2 implant is in-house tooling - the orchestration stays private and the detection content is what gets published. The collector skipped log backlogs above its size threshold around 19:37, so an unknown set of events in that window was never collected. Directory Service Changes auditing was not verified after the run, so the absence of <code>5136</code> is attributed to configuration but not proven. The auditd ruleset excluded <code>auid=1000</code>. The GLPI CVE identifier is carried from the offensive side without independent verification. Several host-side claims (the fake-SSH credential capture, the Defender exclusion listing) rest on the offensive journal rather than on a retained artefact, and are labelled as such where they appear; DCSync is independently confirmed by the collector. None of the detection content in section 10 has been executed in a Sigma backend or baselined.</p>
+  </div>
+
+  <table>
+    <thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>1.0</td><td>2026-12-03</td><td>Public English version prepared from the private engagement and collector reports of the same date</td></tr>
+      <tr><td>1.1</td><td>2026-12-06</td><td>Corrected DCSync count to 31&times; / 45 total; separated Sysmon 8 (CreateRemoteThread, unidentified target) from Sysmon 10 (ProcessAccess into cmd.exe) and lowered the inferred certainty; noted the webshell-driven local pivot for first root; fixed RULE-02 service-type key to user mode; added the sub-minute timestamp-offset caveat</td></tr>
+    </tbody>
+  </table>
+  <p>Portfolio material from a private DFIR lab. Not a commissioned report and not an opinion issued to any third party. The environment, the attacker and the defender were all ours; no third-party system was touched. Sensitive data is redacted and exploitation details that would allow the attack to be reproduced against a real target are omitted.</p>
+</div>
+
+</div>
+<script src="assets/report.js" defer></script>
+</body>
+</html>
