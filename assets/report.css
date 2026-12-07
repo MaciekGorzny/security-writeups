@@ -1,0 +1,1262 @@
+/* ==========================================================================
+   report.css - wspólny arkusz raportów DFIR
+   Wersja 1.0 · 2026-12-01
+   Jeden wzorzec dla: hunt-*, project-*, kql-library, index.
+   Motyw: jasny / ciemny / systemowy (przełącznik w prawym górnym rogu).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. TOKENY - motyw jasny jest bazą, ciemny nadpisuje
+   -------------------------------------------------------------------------- */
+:root {
+  --bg:        #F5F6F8;
+  --bg2:       #FFFFFF;
+  --bg3:       #EBEDF1;
+  --border:    #DADDE3;
+  --border2:   #B7BCC6;
+
+  --ink:       #191B1F;
+  --ink-dim:   #54585F;
+  --ink-faint: #7C8798;
+
+  --red:        #A6192E;
+  --red-bg:     rgba(166, 25, 46, 0.06);
+  --red-border: rgba(166, 25, 46, 0.30);
+
+  --green:        #2F7A4C;
+  --green-bg:     rgba(47, 122, 76, 0.07);
+  --green-border: rgba(47, 122, 76, 0.30);
+
+  --amber:        #9A6A17;
+  --amber-bg:     rgba(154, 106, 23, 0.08);
+  --amber-border: rgba(154, 106, 23, 0.30);
+
+  --steel:        #2B3A55;
+  --steel-bg:     rgba(43, 58, 85, 0.07);
+  --steel-border: rgba(43, 58, 85, 0.30);
+
+  --violet:        #5B4B8A;
+  --violet-bg:     rgba(91, 75, 138, 0.07);
+  --violet-border: rgba(91, 75, 138, 0.30);
+
+  --identity:  #B5560F;
+
+  --font-ui:   'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+
+  --measure: 68ch;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:        #14161B;
+    --bg2:       #1B1E24;
+    --bg3:       #21242B;
+    --border:    #2B2E34;
+    --border2:   #3D4048;
+
+    --ink:       #E7E9ED;
+    --ink-dim:   #A6ABB5;
+    --ink-faint: #6F7580;
+
+    --red:        #DE6A5C;
+    --red-bg:     rgba(222, 106, 92, 0.09);
+    --red-border: rgba(222, 106, 92, 0.35);
+
+    --green:        #6FB98A;
+    --green-bg:     rgba(111, 185, 138, 0.09);
+    --green-border: rgba(111, 185, 138, 0.35);
+
+    --amber:        #D6A24E;
+    --amber-bg:     rgba(214, 162, 78, 0.09);
+    --amber-border: rgba(214, 162, 78, 0.35);
+
+    --steel:        #8FA3C7;
+    --steel-bg:     rgba(143, 163, 199, 0.09);
+    --steel-border: rgba(143, 163, 199, 0.35);
+
+    --violet:        #A294CC;
+    --violet-bg:     rgba(162, 148, 204, 0.09);
+    --violet-border: rgba(162, 148, 204, 0.35);
+
+    --identity:  #E8934F;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg:        #14161B;
+  --bg2:       #1B1E24;
+  --bg3:       #21242B;
+  --border:    #2B2E34;
+  --border2:   #3D4048;
+
+  --ink:       #E7E9ED;
+  --ink-dim:   #A6ABB5;
+  --ink-faint: #6F7580;
+
+  --red:        #DE6A5C;
+  --red-bg:     rgba(222, 106, 92, 0.09);
+  --red-border: rgba(222, 106, 92, 0.35);
+
+  --green:        #6FB98A;
+  --green-bg:     rgba(111, 185, 138, 0.09);
+  --green-border: rgba(111, 185, 138, 0.35);
+
+  --amber:        #D6A24E;
+  --amber-bg:     rgba(214, 162, 78, 0.09);
+  --amber-border: rgba(214, 162, 78, 0.35);
+
+  --steel:        #8FA3C7;
+  --steel-bg:     rgba(143, 163, 199, 0.09);
+  --steel-border: rgba(143, 163, 199, 0.35);
+
+  --violet:        #A294CC;
+  --violet-bg:     rgba(162, 148, 204, 0.09);
+  --violet-border: rgba(162, 148, 204, 0.35);
+
+  --identity:  #E8934F;
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   2. ALIASY ZGODNOŚCI - stare nazwy zmiennych z raportów sprzed VIII 2026.
+      Dzięki nim dotychczasowy markup dostaje nową paletę bez przepisywania.
+   -------------------------------------------------------------------------- */
+:root {
+  --surface: var(--bg2);
+  --card:    var(--bg2);
+  --text:    var(--ink-dim);
+  --muted:   var(--ink-faint);
+  --white:   var(--ink);
+  --cyan:    var(--ink);
+  --orange:  var(--ink-dim);
+  --yellow:  var(--amber);
+  --purple:  var(--ink-faint);
+  --blue:       var(--steel);
+  --accent:     var(--steel);
+  --accent2:    var(--ink-dim);
+  --accent-dim: var(--ink-faint);
+  --grey:       var(--ink-faint);
+  --text-dim:   var(--ink-dim);
+  --text-faint: var(--ink-faint);
+}
+
+/* --------------------------------------------------------------------------
+   3. BAZA
+   -------------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+code, pre, table, .mono { font-family: var(--font-mono); }
+
+a { color: var(--steel); text-underline-offset: 2px; }
+a:hover { color: var(--ink); }
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible { outline: 2px solid var(--identity); outline-offset: 2px; border-radius: 2px; }
+
+::selection { background: var(--steel-bg); }
+
+.wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 48px 28px 120px;
+}
+
+/* --------------------------------------------------------------------------
+   4. PASEK TLP I PRZEŁĄCZNIK MOTYWU
+   -------------------------------------------------------------------------- */
+/* Oznaczenie TLP jako chip wyrównany do kolumny treści, nie pas przez całą
+   szerokość. TLP:CLEAR to najniższa klauzula - nie musi krzyczeć.
+   Kolor pojawia się dopiero przy realnym ograniczeniu dystrybucji.
+   margin-left: lewa krawędź kolumny .wrap (max-width 880px, padding 28px). */
+.tlp-bar {
+  width: fit-content;
+  max-width: calc(100% - 56px);
+  margin: 28px 0 -20px;
+  margin-left: max(calc(28px + env(safe-area-inset-left, 0px)), calc(50% - 412px));
+  background: none;
+  color: var(--ink-dim);
+  border: 1px solid var(--ink-faint);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  text-align: left;
+  padding: 3px 9px;
+}
+.tlp-bar.clear  { color: var(--ink-dim); border-color: var(--ink-faint); }
+.tlp-bar.green  { color: var(--green);   border-color: var(--green-border); }
+.tlp-bar.amber  { color: var(--amber);   border-color: var(--amber-border); }
+.tlp-bar.red    { color: var(--red);     border-color: var(--red-border); }
+
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 18px;
+  display: flex;
+  gap: 2px;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  padding: 3px;
+  border-radius: 20px;
+  z-index: 50;
+  box-shadow: 0 1px 4px rgba(0,0,0,.08);
+}
+.theme-toggle button {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  padding: 5px 12px;
+  border-radius: 16px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.theme-toggle button:hover { color: var(--ink-dim); }
+.theme-toggle button.active { background: var(--ink); color: var(--bg); }
+
+/* --------------------------------------------------------------------------
+   5. NAGŁÓWEK DOKUMENTU
+   -------------------------------------------------------------------------- */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  margin-bottom: 36px;
+}
+.nav a { color: var(--ink-faint); text-decoration: none; }
+.nav a:hover { color: var(--ink); }
+.nav span { color: var(--border2); }
+
+.doc-id,
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 14px;
+}
+
+h1 {
+  font-family: var(--font-ui);
+  font-size: clamp(25px, 4.4vw, 33px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.012em;
+  color: var(--ink);
+  margin: 0 0 12px;
+  text-wrap: balance;
+}
+h1 em, h1 span { color: var(--identity); font-style: normal; }
+
+.dek, .subtitle, .lede {
+  color: var(--ink-dim);
+  font-size: 16px;
+  line-height: 1.6;
+  max-width: 66ch;
+  margin: 0 0 26px;
+}
+
+.byline {
+  display: flex;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ink-faint);
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  margin-bottom: 26px;
+}
+.byline b { color: var(--ink-dim); font-weight: 500; }
+
+/* siatka metryczki (stare .meta/.mc/.ml/.mv) */
+.meta, .metabox {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 28px;
+}
+.mc { background: var(--bg2); padding: 11px 14px; }
+.ml {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 3px;
+}
+.mv { font-size: 13px; font-weight: 600; color: var(--ink); word-break: break-word; }
+/* w metryczce barwi się tylko to, co jest oceną */
+.mv.r, .mv.red    { color: var(--red); }
+.mv.y, .mv.yellow { color: var(--amber); }
+.mv.g, .mv.green  { color: var(--green); }
+.mv.c, .mv.cyan, .mv.o, .mv.orange, .mv.p, .mv.purple { color: var(--ink); }
+
+/* --------------------------------------------------------------------------
+   6. STRESZCZENIE WYKONAWCZE
+   Blok neutralny: czerwień oznacza werdykt, a streszczenie dostaje ją
+   automatycznie w każdym raporcie, niezależnie od wagi sprawy.
+   -------------------------------------------------------------------------- */
+.exec-summary {
+  background: var(--steel-bg);
+  border-left: 3px solid var(--steel);
+  padding: 20px 24px;
+  margin: 32px 0 12px;
+  border-radius: 0 6px 6px 0;
+}
+.exec-summary .label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-weight: 600;
+  color: var(--steel);
+  margin-bottom: 8px;
+}
+/* Streszczenie wypełnia ramkę na całą szerokość (bez limitu 68ch), ale bez
+   justowania i bez dzielenia wyrazów: wiersz sięga tak daleko w prawo, jak
+   pozwala ostatnie całe słowo, a słowo, które się nie mieści, schodzi niżej.
+   Justowanie rozciągało odstępy i razem z przenoszeniem części wyrazu
+   psuło czytelność przy wierszu ~103 znaków. */
+.exec-summary p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink);
+  max-width: none;
+  text-align: left;
+  hyphens: none;
+  -webkit-hyphens: none;
+  overflow-wrap: break-word;   /* tylko dla ciągów bez spacji, np. długiego URL-a */
+  word-break: normal;
+  text-wrap: pretty;           /* unika sieroty w ostatnim wierszu */
+}
+.exec-summary p:last-child { margin-bottom: 0; }
+.exec-summary code { color: var(--steel); background: transparent; }
+
+/* --------------------------------------------------------------------------
+   7. SEKCJE I TYPOGRAFIA TREŚCI
+   -------------------------------------------------------------------------- */
+section, .sec { margin: 52px 0; }
+
+/* Nagłówek sekcji jest tytułem rozdziału, nie etykietą pola.
+   Wersaliki 12px czytały się jak podpis formularza i gubiły strukturę. */
+h2 {
+  font-family: var(--font-ui);
+  font-size: clamp(18px, 2.6vw, 21px);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: -.008em;
+  font-weight: 600;
+  line-height: 1.3;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 9px;
+  margin: 0 0 22px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  text-wrap: balance;
+}
+h2 .n { color: var(--steel); font-family: var(--font-mono); font-size: .7em; font-weight: 500; letter-spacing: 0; }
+
+/* stara etykieta sekcji .sl renderowana jak h2 */
+.sl {
+  font-family: var(--font-ui);
+  font-size: clamp(18px, 2.6vw, 21px);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: -.008em;
+  font-weight: 600;
+  line-height: 1.3;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 9px;
+  margin-bottom: 22px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.sl::before { color: var(--steel); font-family: var(--font-mono); font-size: .7em; font-weight: 500; }
+.sl::after { content: none; }
+.sl.r { color: var(--ink-faint); }
+.sl.g, .sl.c, .sl.y, .sl.p { color: var(--ink-faint); }
+
+h3 {
+  font-size: 15.5px;
+  color: var(--ink);
+  font-weight: 600;
+  margin: 26px 0 10px;
+  letter-spacing: -.005em;
+}
+h4 {
+  font-size: 13px;
+  color: var(--ink-dim);
+  font-weight: 600;
+  margin: 20px 0 8px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+p, p.pr {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--ink-dim);
+  max-width: var(--measure);
+  line-height: 1.72;
+}
+p strong, p.pr strong, strong { color: var(--ink); font-weight: 600; }
+
+ul, ol { max-width: var(--measure); font-size: 14px; color: var(--ink-dim); padding-left: 1.3em; }
+li { margin-bottom: 6px; }
+
+code {
+  font-size: .88em;
+  background: var(--bg3);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--steel);
+  word-break: break-word;
+}
+p.pr code { border: none; }
+
+/* stopniowanie pewności analitycznej */
+.assess-high, .assess-mod, .assess-low {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 3px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.assess-high { color: var(--green);  border: 1px solid var(--green-border);  background: var(--green-bg); }
+.assess-mod  { color: var(--amber);  border: 1px solid var(--amber-border);  background: var(--amber-bg); }
+.assess-low  { color: var(--ink-faint); border: 1px solid var(--border2);    background: var(--bg3); }
+
+/* --------------------------------------------------------------------------
+   8. BLOKI WYRÓŻNIONE
+   -------------------------------------------------------------------------- */
+.notice, .box {
+  border-left: 3px solid var(--steel);
+  background: var(--bg2);
+  padding: 16px 20px;
+  margin: 20px 0;
+  border-radius: 0 6px 6px 0;
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  max-width: none;
+}
+.notice.amber,  .box.yellow { border-color: var(--amber); }
+.notice.red,    .box.red    { border-color: var(--red); }
+.notice.green,  .box.green  { border-color: var(--green); }
+.notice.orange, .box.orange { border-color: var(--border2); }
+.notice.purple, .box.purple { border-color: var(--border2); }
+.notice p, .box p { margin: 0 0 8px; font-size: 13.5px; max-width: none; }
+.notice p:last-child, .box p:last-child { margin-bottom: 0; }
+.notice .label {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--steel);
+  border: 1px solid var(--steel-border);
+  padding: 2px 8px;
+  border-radius: 3px;
+  margin-bottom: 10px;
+}
+.notice.amber .label { color: var(--amber); border-color: var(--amber-border); }
+.notice.red   .label { color: var(--red);   border-color: var(--red-border); }
+.notice.green .label { color: var(--green); border-color: var(--green-border); }
+.notice-icon { display: none; }
+.notice-body { font-size: 13.5px; }
+.notice-body strong { color: var(--ink); }
+
+/* --------------------------------------------------------------------------
+   9. KROKI, ETAPY, OŚ CZASU
+   -------------------------------------------------------------------------- */
+.step { display: grid; grid-template-columns: 30px 1fr; gap: 18px; margin-bottom: 26px; }
+.step .num, .step .step-n {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--steel);
+  padding-top: 3px;
+}
+.step h3 { margin: 0 0 6px; }
+.step .tag, .step .step-src {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--ink-faint);
+  border: 1px solid var(--border2);
+  padding: 1px 7px;
+  border-radius: 3px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.stage {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.stage-header {
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.stage-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--steel);
+  padding: 2px 8px;
+  border-radius: 3px;
+  letter-spacing: .05em;
+}
+.stage-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.stage-sub, .stage-mitre {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  margin-left: auto;
+}
+.stage-body { padding: 14px 18px; font-size: 13.5px; color: var(--ink-dim); line-height: 1.72; }
+.stage-body code { font-size: .88em; }
+/* wyróżnienie w tekście, tabeli i kodzie - sam kolor, bez ramki i tła:
+   .hl bywa nakładane na całe komórki <td>, gdzie żeton rozbija układ tabeli */
+.hl   { color: var(--ink);    font-weight: 600; }
+.hl-r { color: var(--red);    font-weight: 600; }
+.hl-g { color: var(--green);  font-weight: 600; }
+.hl-c { color: var(--ink);    font-weight: 600; }
+
+/* żeton zostaje wyłącznie tam, gdzie był w oryginale: pojedyncze słowo w opisie etapu */
+.stage-body .highlight {
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  padding: 0 5px;
+  border-radius: 3px;
+}
+
+.timeline { border-left: 2px solid var(--border2); margin: 20px 0 20px 6px; padding-left: 22px; }
+.tl-item { position: relative; margin-bottom: 16px; }
+.tl-item::before {
+  content: "";
+  position: absolute;
+  left: -27.5px;
+  top: 5px;
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--border2);
+}
+.tl-item.red::before    { border-color: var(--red); }
+.tl-item.green::before  { border-color: var(--green); }
+.tl-item.steel::before  { border-color: var(--steel); }
+.tl-item.amber::before  { border-color: var(--amber); }
+.tl-t { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-faint); margin-right: 8px; }
+.tl-item p { margin: 2px 0 0; font-size: 13px; }
+
+/* łańcuch ataku (stare .kc) */
+.kc {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.kcs {
+  flex: 1;
+  min-width: 110px;
+  background: var(--bg2);
+  padding: 12px 14px;
+  border-right: 1px solid var(--border);
+}
+.kcs:last-child { border-right: none; }
+.kcs.a { background: var(--amber-bg); border-bottom: 2px solid var(--amber); }
+.kcs.a .kcn { color: var(--amber); }
+.kcs.u { background: var(--steel-bg); border-bottom: 2px solid var(--steel); }
+.kcs.u .kcn { color: var(--steel); }
+.kcnum { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink-faint); margin-bottom: 4px; }
+.kcn { font-size: 12px; font-weight: 600; color: var(--ink-dim); margin-bottom: 3px; }
+.kct { font-size: 11px; color: var(--ink-faint); }
+
+/* --------------------------------------------------------------------------
+   10. DOWODY, KOD, TERMINAL
+   -------------------------------------------------------------------------- */
+.evidence {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-dim);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--steel-border);
+  padding: 10px 14px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.evidence .val { color: var(--steel); }
+
+.term, .code-block, .kql-block, pre {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 18px;
+  margin: 12px 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+  overflow-x: auto;
+  white-space: pre;
+}
+.code-wrap { position: relative; }
+.copy-btn {
+  position: absolute;
+  top: 8px; right: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  background: var(--bg3);
+  color: var(--ink-faint);
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.copy-btn:hover { color: var(--ink); border-color: var(--ink-faint); }
+
+/* Składnia kodu: struktura niesiona wagą i odcieniem tekstu, nie barwą.
+   Kolor zostaje wyłącznie tam, gdzie oznacza werdykt. */
+.kw, .term .prompt      { color: var(--ink); font-weight: 600; }
+.term .cmd              { color: var(--ink); }
+.fn, .term .out-key     { color: var(--ink-dim); }
+.str, .term .out-val    { color: var(--steel); }
+.num                    { color: var(--ink-dim); }
+.op                     { color: var(--ink-dim); }
+.cm, .term .comment     { color: var(--ink-faint); font-style: italic; }
+
+/* werdykt w wyjściu terminala - jedyny kolor w bloku kodu */
+.term .out-malicious    { color: var(--red); font-weight: 600; }
+.term .out-suspicious   { color: var(--amber); }
+
+/* --------------------------------------------------------------------------
+   11. TABELE
+   -------------------------------------------------------------------------- */
+.scroll { overflow-x: auto; margin: 12px 0; }
+
+table, .ft, .it, .gap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  margin: 10px 0;
+}
+th, .ft th, .it th {
+  text-align: left;
+  color: var(--ink-faint);
+  font-weight: 600;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  padding: 0 12px 10px 0;
+  border-bottom: 2px solid var(--ink);
+  background: transparent;
+}
+td, .ft td, .it td {
+  padding: 9px 12px 9px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-dim);
+  vertical-align: top;
+  /* NIE word-break: break-word - to legacy alias dzialajacy jak anywhere, ktory
+     pozwala kolumnie zwezic sie ponizej najdluzszego slowa i lamie "service"
+     na "servic/e". Ta para lamie tylko to, co samo nie miesci sie w wierszu,
+     czyli hasze SHA-256 i dlugie sciezki, a zwykle slowa zostawia w calosci. */
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: var(--bg3); }
+
+.ft .fn { font-weight: 600; color: var(--ink); }
+.td-r, .ft-malicious  { color: var(--red); font-weight: 600; }
+.td-y, .ft-suspicious { color: var(--amber); }
+.td-g { color: var(--green); }
+.td-c, .td-o { color: var(--ink-dim); }
+/* wskaźniki: wyróżnia je krój monospace i łamanie, nie barwa */
+.ioc-d, .ioc-val { color: var(--ink); word-break: break-all; }
+.ioc-f { color: var(--ink-dim); }
+.ioc-h { color: var(--ink-faint); font-size: 11.5px; word-break: break-all; }
+
+/* podpis pod tabelą, listą IoC albo blokiem kodu - wyjaśnia, jak czytać to,
+   co stoi nad nim. Ujemny margines górny dociąga go do swojego bloku. */
+.sec-note {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  max-width: 70ch;
+  margin: -10px 0 18px;
+  line-height: 1.6;
+}
+
+/* dwie kolumny werdyktu: co potwierdzone obok tego, co nie. Lewa krawedz niesie
+   ocene, nie tlo - zielona dla potwierdzonego, pomarancz dla luki. */
+.verdict-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
+.verdict-grid > div { background: var(--bg2); border: 1px solid var(--border); padding: 16px 18px; }
+.verdict-grid > div.yes { border-left: 3px solid var(--green); }
+.verdict-grid > div.no  { border-left: 3px solid var(--amber); }
+.verdict-grid h4 { margin: 0 0 10px; }
+.verdict-grid ul { margin: 0; padding-left: 1.1em; font-size: 13px; }
+.verdict-grid li { margin-bottom: 7px; }
+@media (max-width: 680px) { .verdict-grid { grid-template-columns: 1fr; } }
+
+/* legenda gradacji - FIRED/EXPECTED/BLIND albo artefact/log-only/report-only.
+   Pozycje lamia sie w kolumne na waskim ekranie, bez osobnej reguly media. */
+.statusnote { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12.5px; color: var(--ink-dim); margin: 14px 0 0; }
+.statusnote span b { color: var(--ink); font-weight: 600; }
+
+/* --------------------------------------------------------------------------
+   12. ODZNAKI, TAGI, MITRE
+   -------------------------------------------------------------------------- */
+.bdg, .badge, .tag, .pill, .tag-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  border: 1px solid var(--border2);
+  color: var(--ink-dim);
+  background: var(--bg3);
+}
+/* Odznaki: barwę mają tylko warianty niosące ocenę (r / y / g).
+   Warianty c, o i p są kategoriami - zostają neutralne. */
+.bdg.r, .badge.red    { background: var(--red-bg);    color: var(--red);    border-color: var(--red-border); }
+.bdg.y                { background: var(--amber-bg);  color: var(--amber);  border-color: var(--amber-border); }
+.bdg.g, .badge.green  { background: var(--green-bg);  color: var(--green);  border-color: var(--green-border); }
+.bdg.c, .bdg.o, .bdg.p { background: var(--bg3);      color: var(--ink-dim); border-color: var(--border2); }
+
+.mg, .modgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.mc2 {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+.mid { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--steel); margin-bottom: 4px; }
+.mname { font-size: 13px; color: var(--ink); margin-bottom: 4px; }
+.mtactic { font-size: 11px; color: var(--ink-faint); }
+
+/* Taktyka ATT&CK to kategoria, nie ocena - rozróżnia ją nazwa, nie barwa.
+   Wcześniej 9 taktyk było rozrzuconych na 5 odcieni, co nic nie kodowało. */
+.tactic-recon, .tactic-info, .tactic-exec, .tactic-mal,
+.tactic-pers,  .tactic-lat,  .tactic-cred, .tactic-expl,
+.tactic-disc { color: var(--ink-dim); }
+
+/* --------------------------------------------------------------------------
+   13. KARTY REGUŁ / ZAPYTAŃ
+   -------------------------------------------------------------------------- */
+.rule-card, .qcard {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.rule-header, .qcard-header {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rule-id, .qcard-tactic {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--steel);
+  letter-spacing: .05em;
+}
+.rule-title, .qcard-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.rule-mitre, .qcard-mitre {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  margin-left: auto;
+}
+.rule-desc, .qcard-desc { padding: 12px 18px 0; font-size: 13.5px; color: var(--ink-dim); }
+.rule-body, .qcard-body { padding: 10px 18px 16px; }
+.qcard-tags { padding: 0 18px 14px; display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* --------------------------------------------------------------------------
+   14. STATYSTYKI
+   -------------------------------------------------------------------------- */
+.stats, .statrow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 16px 0;
+}
+.stat { background: var(--bg2); padding: 14px 16px; }
+.stat-val { font-size: 22px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat-label, .stat-k {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-top: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   15. ZRZUTY EKRANU
+   -------------------------------------------------------------------------- */
+/* uwaga: w starszych raportach .shot jest SAMYM <img>, w nowszych wrapperem -
+   obsłużone są oba warianty, inaczej zrzut traci szerokość i obramowanie */
+.shot, .screenshot { margin: 18px 0; }
+
+.shot img, .screenshot img, figure img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+img.shot, img.screenshot {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 14px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: zoom-in;
+  transition: border-color .15s;
+}
+img.shot:hover, img.screenshot:hover { border-color: var(--steel); }
+
+.shot-cap, .screenshot-cap, figcaption {
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin: 8px 0 20px;
+  line-height: 1.5;
+}
+.lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.88);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 24px;
+}
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 96%; max-height: 92%; border-radius: 4px; }
+.lightbox-close {
+  position: absolute;
+  top: 18px; right: 24px;
+  font-size: 28px;
+  color: #fff;
+  background: none;
+  border: none;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* --------------------------------------------------------------------------
+   16. STOPKA DOKUMENTU
+   -------------------------------------------------------------------------- */
+.doc-footer {
+  margin-top: 72px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+.doc-footer table { font-size: 12px; margin: 8px 0 16px; }
+.doc-footer th { border-bottom: 1px solid var(--border2); }
+.doc-footer p { font-size: 12.5px; color: var(--ink-faint); max-width: 72ch; }
+.doc-footer .label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  display: block;
+  margin-bottom: 8px;
+}
+
+/* blok prozy w stopce: zakres badania, luki dowodowe */
+.fblock {
+  border-left: 2px solid var(--border2);
+  padding: 2px 0 2px 14px;
+  margin: 18px 0;
+}
+.fblock .label { color: var(--steel); margin-bottom: 5px; }
+.fblock p { margin: 0; font-size: 13px; color: var(--ink-dim); line-height: 1.7; max-width: 76ch; }
+.fblock + .fblock { margin-top: 14px; }
+
+/* znacznik braku danych - widoczny, nieudawany */
+.todo {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--amber);
+  background: var(--amber-bg);
+  border: 1px dashed var(--amber-border);
+  padding: 1px 8px;
+  border-radius: 3px;
+}
+
+/* --------------------------------------------------------------------------
+   16a. KOMPONENTY POWTARZALNE (wyciągnięte z raportów VIII-IX 2026)
+   -------------------------------------------------------------------------- */
+em { color: var(--ink); font-style: italic; }
+.ok     { color: var(--green); }
+.bad    { color: var(--red); }
+.warn   { color: var(--amber); }
+.dim    { color: var(--ink-faint); }
+.diff   { color: var(--amber); }
+.strike { text-decoration: line-through; color: var(--ink-faint); }
+
+td.strong { color: var(--ink); font-weight: 500; }
+td.mono   { font-family: var(--font-mono); font-size: 12px; color: var(--steel); }
+
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 18px 22px;
+  margin: 16px 0;
+}
+.card-title, .card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.card-top { margin-bottom: 6px; }
+.card-id {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--steel);
+  letter-spacing: .02em;
+}
+.card-date { font-family: var(--font-mono); font-size: 11px; color: var(--ink-faint); }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+
+.kvrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--border);
+  font-size: 12.5px;
+}
+.kvrow:last-child { border-bottom: none; }
+.kvrow .k { color: var(--ink-faint); }
+.kvrow .v { font-family: var(--font-mono); color: var(--ink-dim); text-align: right; word-break: break-word; }
+
+.ioc-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.ioc-row:last-child { border-bottom: none; }
+.ioc-row .type { color: var(--ink-faint); }
+.ioc-row .val  { font-family: var(--font-mono); color: var(--ink); word-break: break-all; font-size: 12px; }
+.ioc-row .note { color: var(--ink-faint); font-size: 11.5px; margin-top: 3px; }
+@media (max-width: 680px) { .ioc-row { grid-template-columns: 1fr; gap: 4px; } }
+
+pre.code {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px 18px;
+  overflow-x: auto;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  line-height: 1.7;
+  margin: 14px 0;
+  white-space: pre;
+}
+pre.code .c, pre.code .cm { color: var(--ink-faint); }
+pre.code .warn { color: var(--amber); }
+
+.kql-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.kql-meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-faint); }
+
+.tag-pill.high, .pill.ok   { background: var(--green-bg);  color: var(--green);  border: 1px solid var(--green-border); }
+.tag-pill.med,  .pill.warn { background: var(--amber-bg);  color: var(--amber);  border: 1px solid var(--amber-border); }
+.tag-pill.low,  .pill.bad  { background: var(--red-bg);    color: var(--red);    border: 1px solid var(--red-border); }
+.tag-pill.steel            { background: var(--steel-bg);  color: var(--steel);  border: 1px solid var(--steel-border); }
+
+.bdg.a, .stage-num.a { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-border); }
+.bdg.gr              { background: var(--bg3);      color: var(--ink-faint); border: 1px solid var(--border2); }
+
+.tl-item.ok::before  { border-color: var(--green); }
+.tl-item.bad::before { border-color: var(--red); }
+
+.step-n.invisible { visibility: hidden; }
+
+figure { margin: 28px 0 36px; }
+
+.lesson {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 22px 24px;
+  margin: 20px 0;
+}
+.lesson-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.lesson-date { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-faint); }
+.lesson-verdict { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.lesson-verdict .label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  display: block;
+  margin-bottom: 6px;
+}
+
+.footer {
+  margin-top: 70px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* --------------------------------------------------------------------------
+   16b. WARIANTY ZE STARYCH ARKUSZY (sprzed VIII 2026)
+        Te same modyfikatory, ale w nowej palecie - dzięki temu dotychczasowy
+        markup nie wymaga przepisywania.
+   -------------------------------------------------------------------------- */
+.mv.a { color: var(--amber); }
+
+.notice.grey { border-color: var(--border2); }
+.notice.cyan { border-color: var(--steel); }
+.notice.red   .notice-body strong { color: var(--red); }
+.notice.green .notice-body strong { color: var(--green); }
+.notice.cyan  .notice-body strong { color: var(--steel); }
+
+.sl.o { color: var(--ink-faint); }
+
+.stage-num.r { background: var(--red);      color: var(--bg2); }
+.stage-num.g { background: var(--green);    color: var(--bg2); }
+.stage-num.o { background: var(--border2); color: var(--bg2); }
+.stage-num.y { background: var(--amber);    color: var(--bg2); }
+
+.td-o { color: var(--ink-dim); }
+
+.badge.c, .tag.c, .tag.b { background: var(--bg3);       color: var(--ink-dim); border: 1px solid var(--border2); }
+.badge.g, .tag.g         { background: var(--green-bg);  color: var(--green);    border: 1px solid var(--green-border); }
+.badge.r, .tag.r         { background: var(--red-bg);    color: var(--red);      border: 1px solid var(--red-border); }
+.badge.o, .tag.o         { background: var(--bg3);       color: var(--ink-dim); border: 1px solid var(--border2); }
+.badge.y, .tag.y         { background: var(--amber-bg);  color: var(--amber);    border: 1px solid var(--amber-border); }
+.tag.p                   { background: var(--bg3);       color: var(--ink-dim); border: 1px solid var(--border2); }
+
+.stat-val.r { color: var(--red); }
+.stat-val.o { color: var(--ink); }
+.stat-val.g { color: var(--green); }
+.stat-val.y { color: var(--amber); }
+
+/* nagłówek sekcji w kql-library */
+.sh {
+  font-family: var(--font-ui);
+  font-size: clamp(18px, 2.6vw, 21px);
+  letter-spacing: -.008em;
+  text-transform: none;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 9px;
+  margin: 44px 0 22px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.sh:first-of-type { margin-top: 0; }
+.sh::after { content: none; }
+.sh.r, .sh.o, .sh.g, .sh.y, .sh.p { color: var(--ink-faint); }
+
+.copy-btn.copied { color: var(--green); border-color: var(--green-border); background: var(--green-bg); }
+
+.lightbox.active { display: flex; }
+
+footer {
+  margin-top: 64px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+footer a { color: var(--ink-faint); }
+
+/* --------------------------------------------------------------------------
+   17. RWD
+   -------------------------------------------------------------------------- */
+@media (max-width: 680px) {
+  .wrap { padding: 32px 18px 80px; }
+  .tlp-bar { margin-left: max(calc(18px + env(safe-area-inset-left, 0px)), calc(50% - 422px)); margin-bottom: -14px; }
+  .theme-toggle { top: 14px; right: 10px; }
+  .theme-toggle button { padding: 5px 9px; font-size: 11px; }
+  h1 { font-size: 24px; }
+  .byline { gap: 8px 18px; font-size: 12.5px; }
+  .kcs { min-width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+  .step { grid-template-columns: 22px 1fr; gap: 12px; }
+  .exec-summary { padding: 16px 18px; }
+  table { font-size: 11.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* --------------------------------------------------------------------------
+   18. DRUK / EKSPORT PDF
+   -------------------------------------------------------------------------- */
+@media print {
+  :root {
+    --bg: #fff; --bg2: #fff; --bg3: #f4f4f4;
+    --border: #c8c8c8; --border2: #9a9a9a;
+    --ink: #000; --ink-dim: #1c1c1c; --ink-faint: #4a4a4a;
+    --red: #8a1020; --green: #1d5c38; --amber: #6f4a0c;
+    --steel: #1d2a40; --violet: #3f3466; --identity: #8a3f09;
+    color-scheme: light;
+  }
+  .theme-toggle, .nav, .copy-btn, .lightbox { display: none !important; }
+
+  body { background: #fff; color: #000; font-size: 10.5pt; line-height: 1.5; }
+  .wrap { max-width: none; padding: 0; }
+  p, ul, ol, .notice, .box, .exec-summary p, .fblock p { max-width: none; }
+  .fblock { break-inside: avoid; page-break-inside: avoid; border-left-color: #9a9a9a; }
+
+  .tlp-bar {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #000;
+    margin: 0 0 14pt;
+    padding: 2pt 6pt;
+  }
+
+  h1 { font-size: 20pt; }
+  h2 { font-size: 9pt; break-after: avoid; page-break-after: avoid; }
+  h3 { font-size: 11pt; break-after: avoid; page-break-after: avoid; }
+  section, .sec { margin: 22pt 0; break-inside: auto; }
+
+  .stage, .rule-card, .qcard, .mc2, .notice, .box, .exec-summary, .tl-item, tr, .shot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .term, .code-block, .kql-block, pre, .evidence {
+    white-space: pre-wrap;
+    word-break: break-word;
+    border: 1px solid #c8c8c8;
+    background: #f7f7f7;
+  }
+
+  /* adresy rozwinięte przy linkach zewnętrznych */
+  a { color: #000; text-decoration: underline; }
+  a[href^="http"]::after {
+    content: " <" attr(href) ">";
+    font-family: var(--font-mono);
+    font-size: 8pt;
+    color: #4a4a4a;
+    word-break: break-all;
+  }
+  .nav a::after, .card a::after { content: none; }
+
+  details { display: block; }
+  details > summary { list-style: none; font-weight: 600; }
+  details[open] > summary, details > summary { break-after: avoid; }
+  details > *:not(summary) { display: block !important; }
+
+  img { max-width: 100% !important; break-inside: avoid; }
+  .doc-footer { break-before: auto; }
+
+  @page { margin: 18mm 16mm 20mm; }
+}
