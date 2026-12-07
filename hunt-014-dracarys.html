@@ -156,7 +156,7 @@
 
   <div class="notice amber">
     <span class="label">2. The time-zone trap, and why it had to be fixed first</span>
-    <p>The offensive record is in <strong>UTC</strong>. The defensive telemetry is in <strong>CET (UTC+1)</strong>. Placed side by side without conversion, the two look as though the defender detected events an hour before they happened - which would have been read as clock skew, or worse, as evidence of prior knowledge. <strong>Every time in this document is CET</strong>; each offensive timestamp has been shifted by +1 h. Any purple report built from two toolchains has this problem, and a document that does not declare a single time base cannot be checked by its reader. One residual caveat: a handful of timestamps in the service-creation and delegation steps carry a systematic sub-minute offset (log write-time versus raw event time), so treat those as accurate to about a minute. No finding in this report rests on finer precision.</p>
+    <p>The offensive record is in <strong>UTC</strong>. The defensive telemetry is in <strong>CET (UTC+1)</strong>. Placed side by side without conversion, the two look as though the defender detected events an hour before they happened - which would have been read as clock skew, or worse, as evidence of prior knowledge. <strong>Every time in this document is CET</strong>; each offensive timestamp has been shifted by +1 h. Any purple report built from two toolchains has this problem, and a document that does not declare a single time base cannot be checked by its reader. One residual caveat: a handful of timestamps in the service-creation and delegation steps carry a systematic sub-minute offset (log write-time versus raw event time), so treat those as accurate to about a minute. The same caveat is a candidate explanation for the four-second ordering inversion documented in section 05.5, though it has not been confirmed to reach the account-creation and authentication events. No finding in this report rests on sub-minute precision; where ordering <em>is</em> load-bearing, section 05.5 says so and says what is unresolved.</p>
   </div>
 
   <div class="notice">
@@ -209,7 +209,8 @@
     <div class="tl-item amber"><span class="tl-t">18:17-18:23</span><p>Kerberos user enumeration: 1,647 <code>4768</code> requests, 931 unique principals. Account lockouts at 18:18:48 (<code>Administrator</code>) and 18:22:35 (<code>drogon</code>).</p></div>
     <div class="tl-item amber"><span class="tl-t">18:31-18:48</span><p>GLPI SQL injection, time-based blind, <code>glpi_users</code> extracted bit by bit.</p></div>
     <div class="tl-item red"><span class="tl-t">18:51-18:52</span><p>Webshell uploaded, code execution as <code>www-data</code>; database, LDAP bind and application crypto key read.</p></div>
-    <div class="tl-item red"><span class="tl-t">18:54:41</span><p><code>root$</code> created by the non-administrative account <code>sunfyre</code> - <code>4741</code>. Local root follows two minutes later, the first ticket-backed SSH fired by the webshell itself as a local pivot.</p></div>
+    <div class="tl-item red"><span class="tl-t">18:54:41</span><p><code>root$</code> created by the non-administrative account <code>sunfyre</code> - <code>4741</code>. A ticket-backed SSH to <code>root@syrax</code> is fired by the webshell itself (<code>uid=33</code>) within the same few seconds - a local pivot, not an inbound login. See section 05.5: the two timestamps are four seconds apart <em>in the wrong order</em>, and that is not resolved.</p></div>
+    <div class="tl-item red"><span class="tl-t">18:55:41-18:56:41</span><p><code>4769</code> for <code>root$ &rarr; SYRAX$</code> and then <code>root &rarr; SYRAX$</code>. Local root is established on the Linux host.</p></div>
     <div class="tl-item red"><span class="tl-t">18:58:48</span><p>Linux beacon in place; systemd unit file written.</p></div>
     <div class="tl-item amber"><span class="tl-t">19:02-19:37</span><p>Delegation phase. Ghost SPN and RBCD attempts, three failed <code>4769</code> for <code>HTTP/arrax</code> with status <code>0x29</code>, surplus machine accounts <code>deleg3$</code> (19:18:58) and <code>rbcd$</code> (19:34:51).</p></div>
     <div class="tl-item amber"><span class="tl-t">19:37</span><p>Flood peak from misdirected ffuf: <code>audit.log</code> at 96 MB, Apache access log at 205 MB. The collector starts skipping backlogs above its threshold.</p></div>
@@ -297,10 +298,20 @@
     <div>
       <h3>Local root by Dollar Ticket <span class="tag">18:54-18:56</span> <span class="tag-pill high">FIRED</span></h3>
       <div class="lane red"><span class="who">red did</span><div>
-        <p>Created a machine account named <code>root$</code>, which <code>MachineAccountQuota = 10</code> permitted from an ordinary user. Requested a ticket for the principal <code>root</code> - without the dollar sign - and the KDC canonicalised it to <code>root$</code>. Used that ticket to SSH to <code>root@syrax</code> over GSSAPI. <strong>No kernel exploit, no memory corruption, nothing patchable.</strong></p>
+        <p>Created a machine account named <code>root$</code>, which <code>MachineAccountQuota = 10</code> permitted from an ordinary user. Requested a ticket for the principal <code>root</code> - without the dollar sign - and the KDC canonicalised it to <code>root$</code>. That ticket then authenticated an SSH session to <code>root@syrax</code> over GSSAPI. The offensive journal describes this as the agent logging in; the defensive record shows the <em>first</em> such session being fired by the webshell process rather than from the operator host, which is the more precise account of the same step. <strong>No kernel exploit, no memory corruption, nothing patchable.</strong></p>
       </div></div>
       <div class="lane blue"><span class="who">blue saw</span><div>
-        <p><code>4741</code> with <code>4724</code> and <code>4742</code> for the creation of <code>root$</code> at 18:54:41, subject <code>sunfyre</code>. The <strong>first ticket-backed SSH was fired by the webshell itself</strong> (<code>uid=33</code>) at 18:54:37 - a local pivot on syrax, not an inbound login - and <code>auth.log</code> then recorded <code>Accepted gssapi-with-mic for root</code> from <code>192.168.56.1</code>, which recurred many times afterwards (see section 12). Then <code>4769</code> for <code>root$ &rarr; SYRAX$</code> at 18:55:41 and <code>root &rarr; SYRAX$</code> at 18:56:41. Kerberos ccache artefacts left in the web server's private temp directory.</p>
+        <p><code>4741</code> with <code>4724</code> and <code>4742</code> for the creation of <code>root$</code> at 18:54:41, subject <code>sunfyre</code>. The <strong>first ticket-backed SSH was fired by the webshell itself</strong> (<code>uid=33</code>) at 18:54:37 - a local pivot on syrax, not an inbound login - and <code>auth.log</code> then recorded <code>Accepted gssapi-with-mic for root</code> from <code>192.168.56.1</code>, which recurred many times afterwards (see section 12). Then <code>4769</code> for <code>root$ &rarr; SYRAX$</code> at 18:55:41 and <code>root &rarr; SYRAX$</code> at 18:56:41. At 18:54:54 the webshell ran <code>md5sum</code> and <code>klist</code> against the freshly minted ticket. Kerberos ccache artefacts were left in the web server's private temp directory.</p>
+        <div class="notice amber">
+          <span class="label">Four seconds in the wrong order, and we are not going to paper over it</span>
+          <p>Read those two timestamps together: the machine account <code>root$</code> is created at <strong>18:54:41</strong>, and the SSH said to be backed by its ticket is at <strong>18:54:37</strong>. <strong>A ticket cannot be used four seconds before the account it names exists.</strong> One of the following is true and the retained evidence does not settle which:</p>
+          <ul>
+            <li>The 18:54:37 session was <strong>not</strong> backed by the <code>root$</code> ticket - it may have used the ccache harvested earlier, and only later sessions used the Dollar Ticket.</li>
+            <li>One of the two timestamps is a <strong>log write-time rather than an event time</strong>. This is the same sub-minute skew flagged in section 02, which was observed in the service-creation and delegation steps; if it also affects <code>4741</code>, the ordering resolves.</li>
+            <li>The <code>auth.log</code> and Security-log clocks differ slightly, which a single time base cannot fix because it is a per-source offset, not a zone conversion.</li>
+          </ul>
+          <p>The finding that survives regardless is the one that matters operationally: <strong>the first privileged SSH on this host came from the web server's own uid</strong>, not from the operator address. The four-second inversion affects the narrative order, not that conclusion. It is written down because a reader will find it in ten seconds, and a report that hopes they will not is worth less than one that points at it.</p>
+        </div>
       </div></div>
       <div class="lane gap"><span class="who">worth noting</span><div>
         <p>Quiet and effective: a few directory events and a webshell-driven SSH. The only solid early warning here is <strong><code>4741</code> raised by a non-administrative account while <code>MachineAccountQuota</code> is above zero</strong>. That is a narrow, high-value signal and it is also a configuration finding: in production the quota should be zero, at which point every <code>4741</code> from a normal user is worth an alert on its own.</p>
@@ -358,7 +369,8 @@
       </div></div>
       <div class="notice amber">
         <span class="label">An unresolved disagreement between the two records</span>
-        <p>The offensive log states LSASS was never dumped. The defensive log holds Defender detections that name <code>sekurlsa::logonpasswords</code> and a <code>comsvcs.dll</code> MiniDump. The reading that fits both is that tooling capable of those techniques was <strong>written to disk and detected before it ran</strong>, so "not dumped" and "detected" are simultaneously true - Defender names what it finds in a file, not only what executes. <strong>We did not confirm that</strong>, and on their face the two records conflict. It is recorded here rather than smoothed over, because a purple report whose two sides never disagree has probably stopped being two sides.</p>
+        <p>The offensive log states LSASS was never dumped. The defensive log holds <strong>three separate <code>HackTool:Win32/Mimikatz.I</code> detections</strong> at 19:48:28, 19:49:19 and 19:51:02, and a <code>DumpLsass.H</code> detection naming the <code>comsvcs.dll</code> MiniDump technique at 19:51:46. The reading that fits both records is that tooling capable of those techniques was <strong>written to disk and detected before it ran</strong>, so "not dumped" and "detected" are simultaneously true - Defender names what it finds in a file, not only what executes.</p>
+        <p>Two details support that reading without settling it. The detections are <strong>spaced across three minutes and repeat</strong>, which is the shape of an operator retrying a delivery that keeps being deleted rather than of a dump that succeeded once. And the first of them carries an <code>Add-MpPreference</code> <strong>on the same command line as <code>m.exe</code></strong> - an attempt to clear the path immediately before use, which only makes sense if the previous attempt had just been removed. <strong>We did not confirm the reading</strong>, and on their face the two records still conflict. It is recorded rather than smoothed over, because a purple report whose two sides never disagree has probably stopped being two sides.</p>
       </div>
     </div>
   </div>
@@ -752,7 +764,23 @@ level: high
 tags:
   - attack.defense_evasion
   - attack.t1562.001</pre>
-      <p class="sec-note">Field-name warning, and it is the reason this rule is the most likely of the six to fail silently. Event 5007 carries <em>Old value</em> and <em>New value</em> <strong>with a space</strong>, and pipelines render that variously as <code>New Value</code>, <code>New_value</code> or <code>NewValue</code>. Confirm the spelling in your own index before trusting a zero-hit result. The matching control, not the rule, is what actually closes this: <strong>tamper protection</strong> prevents the change regardless of detection.</p>
+      <div class="kql-head"><h3>The same intent, caught one step earlier</h3><span class="kql-meta">DeviceProcessEvents &middot; T1562.001</span></div>
+      <p>Event <code>5007</code> is Defender reporting a change that has already happened. This run also produced the <strong>command line that made it</strong>, and it is a sharper signal than the configuration event: the first Mimikatz detection carried an <code>Add-MpPreference</code> <strong>in the same command line as the tool it was clearing the way for</strong>. An exclusion being written is ordinary administration; an exclusion being written in the same breath as the binary it exempts is not.</p>
+<pre class="code">// An exclusion and an executable path in one command line. The pairing is the
+// signal - either half alone is common, together they are an operator clearing
+// a path for something specific.
+DeviceProcessEvents
+| where ProcessCommandLine contains "Add-MpPreference"
+   or ProcessCommandLine contains "Set-MpPreference"
+| where ProcessCommandLine contains "Exclusion"
+// something that looks like a payload named on the same line
+| where ProcessCommandLine matches regex @"(?i)[\w\\:.-]+\.(exe|dll|ps1|bat|scr)\b"
+| extend Excluded = extract(@"(?i)Exclusion\w*\s+[""']?([^""'\s,]+)", 1, ProcessCommandLine)
+| project Timestamp, DeviceName, AccountName, Excluded,
+          InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp asc</pre>
+      <p class="sec-note">Not executed in a tenant, like everything else in this section, and the regex will match legitimate installer scripts that exempt their own binary - which is exactly the false positive to baseline out first. Pair it with the rule above rather than replacing it: this one catches the attempt, <code>5007</code> confirms the change landed.</p>
+      <p class="sec-note">Field-name warning on RULE-05 itself, and it is the reason that rule is the most likely of the six to fail silently. Event 5007 carries <em>Old value</em> and <em>New value</em> <strong>with a space</strong>, and pipelines render that variously as <code>New Value</code>, <code>New_value</code> or <code>NewValue</code>. Confirm the spelling in your own index before trusting a zero-hit result. The matching control, not the rule, is what actually closes this: <strong>tamper protection</strong> prevents the change regardless of detection.</p>
     </div>
   </div>
 
@@ -850,6 +878,7 @@ tags:
       <ul>
         <li><strong><code>5136</code> for the ghost SPN and RBCD writes.</strong> The best available signal for the Active Directory phase was never observed. Directory Service Changes auditing was probably not enabled; we did not verify the configuration after the fact. Only the downstream effects are confirmed.</li>
         <li><strong>The read of <code>vault.kdbx</code>, and of the PowerShell transcripts.</strong> No source existed. This is BLIND, not EXPECTED - the difference matters.</li>
+        <li><strong>The order of the first root SSH and the creation of <code>root$</code>.</strong> The SSH is timestamped four seconds before the account exists. Which of the three candidate explanations in section 05.5 is correct was not established, and the retained logs do not settle it.</li>
         <li><strong>The LSASS discrepancy.</strong> The offensive record says it was never dumped; Defender named <code>sekurlsa::logonpasswords</code> and a <code>comsvcs.dll</code> MiniDump. Detection-on-write explains both, and was not verified.</li>
         <li><strong>CVE-2025-24799.</strong> Carried from the offensive side and not checked against the GLPI advisory. The injection is fully evidenced; the identifier is not.</li>
         <li><strong>What the flood actually cost.</strong> The collector skipped backlogs above its threshold around 19:37, so we cannot say which events were lost, only that loss was possible in that window.</li>
@@ -942,6 +971,7 @@ tags:
     <tbody>
       <tr><td>1.0</td><td>2026-12-03</td><td>Public English version prepared from the private engagement and collector reports of the same date</td></tr>
       <tr><td>1.1</td><td>2026-12-06</td><td>Corrected DCSync count to 31&times; / 45 total; separated Sysmon 8 (CreateRemoteThread, unidentified target) from Sysmon 10 (ProcessAccess into cmd.exe) and lowered the inferred certainty; noted the webshell-driven local pivot for first root; fixed RULE-02 service-type key to user mode; added the sub-minute timestamp-offset caveat</td></tr>
+      <tr><td>1.2</td><td>2026-12-07</td><td>Consistency pass over the 1.1 corrections. Documents the four-second inversion between the first root SSH (18:54:37) and the creation of <code>root$</code> (18:54:41) instead of leaving the two timestamps to contradict each other silently, and adds it to "not confirmed"; splits the timeline entry that had fused the webshell-driven SSH with the <code>4769</code> pair two minutes later; reconciles the red and blue lanes in 05.5, which appeared to disagree on who opened the first session; rebuilds the LSASS discrepancy box on the three timestamped Mimikatz detections after 1.1 removed the <code>sekurlsa::logonpasswords</code> reference it cited; and turns the <code>Add-MpPreference</code>-beside-<code>m.exe</code> observation into a detection in section 10</td></tr>
     </tbody>
   </table>
   <p>Portfolio material from a private DFIR lab. Not a commissioned report and not an opinion issued to any third party. The environment, the attacker and the defender were all ours; no third-party system was touched. Sensitive data is redacted and exploitation details that would allow the attack to be reproduced against a real target are omitted.</p>
